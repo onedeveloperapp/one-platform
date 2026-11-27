@@ -39,7 +39,9 @@ import {
  * the first button that may send anything to the court before the lawyer says so (`confirm`, asked once per filing:
  * in the extension over the screen itself, in ONE's browser in ONE with the screen in front of them), the database
  * marking the filing as going before that press; press it again once pressed (an answer that does not come is
- * `unknown`, and a lawyer looks in the court's system). Pure over its driver, its planner and its host, so it is
+ * `unknown`, and a lawyer looks in the court's system). The court's receipt after the lawyer pressed its button
+ * themself is their filing, marked as going with nothing asked (`atCourt`) and said as filed; a receipt before ONE did
+ * anything in the filing is another lawsuit's (2026-11-27). Pure over its driver, its planner and its host, so it is
  * tested with stand-ins of them.
  */
 
@@ -116,6 +118,13 @@ export type RunInput = {
   map: LearnedStep[] | null;
   /** Before the first button that may send: the database marks the filing as going (0101's `sending`). */
   beforeSend(): Promise<{ ok: boolean; code: string }>;
+  /**
+   * The court's receipt on the screen with nothing ONE pressed that may send: the lawyer pressed the court's own button
+   * (at a pause, or while ONE waited for their word), and the lawsuit is at the court already. The database marks the
+   * filing as going with no word and no check asked (0312's `filing_submission_at_court`), so what came of it is
+   * recorded; the check before ONE's own press refuses it while ONE learns the system.
+   */
+  atCourt(): Promise<{ ok: boolean; code: string }>;
   maxScreens?: number;
   /**
    * The screen the run before this one stopped on, with what ONE did there and the path that led to it (a pause the
@@ -175,6 +184,13 @@ export const SIGNS = /^\s*assinar( o| os)?( documento| documentos| documento\(s\
 /** What the lawyer is asked after ONE pressed a button that signs with their certificate (2026-11-26). */
 export const SIGN_QUESTION =
   "assine os documentos com o seu certificado no PJeOffice. Se o Chrome perguntar se o site pode acessar a rede local, toque em Permitir";
+
+/**
+ * What the lawyer is asked when a filing opens on a court's receipt with nothing done in it yet: the receipt of the
+ * lawsuit before it in the batch, or of one filed by hand, never this one's (2026-11-27).
+ */
+export const OTHER_RECEIPT_QUESTION =
+  "abra um novo peticionamento, porque a tela mostra o recibo de um protocolo anterior";
 
 /** An action after which the page may change (a list that loads another, a press, a file sent): it settles first. */
 const MOVES_PAGE: readonly PlanAction["fazer"][] = ["escolher", "clicar", "marcar", "desmarcar", "anexar"];
@@ -301,11 +317,21 @@ export async function runFiling(input: RunInput): Promise<RunResult> {
 
     const kind = plan.tela.tipo;
     if (kind === "recibo") {
+      // A receipt before ONE did anything in this filing (no screen behind it, nothing done on this one) is another's:
+      // the lawsuit before it in the batch, whose receipt the screen still shows, or one filed by hand. Never said as
+      // this one's.
+      const ownWork =
+        path.length > 0 || doneOnScreen.some((item) => item.resultado === "ok" && item.acao.fazer !== "esperar");
+      if (!sent && !ownWork) return done({ kind: "question", question: OTHER_RECEIPT_QUESTION });
       const number = receiptNumber(await driver.text());
-      // A receipt with nothing pressed that may send: the court took it all the same, and it is said as filed.
+      // A receipt with nothing ONE pressed that may send: the lawyer pressed the court's own button, and the court took
+      // it. The database marks it as going with nothing asked, and it is said as filed (2026-11-27: the check before
+      // ONE's own press refused it while ONE learned the PJe of TJRJ, the run ended unknown, and the batch's stop let
+      // the filing go with its package ready to be sent again).
       if (!sent) {
-        const going = await input.beforeSend();
-        if (!going.ok) return done({ kind: "unknown" });
+        const marked = await input.atCourt();
+        if (!marked.ok) return done({ kind: "unknown" });
+        sent = true;
       }
       learned.push(learnedStep(frames, "recibo", [], input.facts));
       return done({ kind: "filed", number });

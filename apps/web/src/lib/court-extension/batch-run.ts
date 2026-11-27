@@ -1,5 +1,6 @@
 import type { OneApi } from "@/lib/court-extension/one-api";
-import { type LearnedStep, sameScreen, signatureOf } from "@/lib/court-robot/map";
+import { type LearnedStep, sameScreen, signatureOf, stepFor } from "@/lib/court-robot/map";
+import { pathStepOf, receiptNumber } from "@/lib/court-robot/plan";
 import {
   type Confirmation,
   type DriverFile,
@@ -24,7 +25,10 @@ import type {
  * screen themself (then what they pressed may have sent it, and the filing is marked as going). What only the lawyer
  * can do (log in, type the court's code, answer what no fact answers, accept a term of the court) pauses the batch
  * until they say go on; nothing of it is done for them. A filing whose answer cannot be read is unknown and stops the
- * batch, so a lawyer looks in the court's system before anything goes again.
+ * batch, so a lawyer looks in the court's system before anything goes again. What the lawyer's own press may have
+ * taken to the court (the court's button pressed by hand at a pause, or while ONE waited for their word) is marked as
+ * going all the same (`atCourt`), and recorded as filed where the court's receipt shows it, else as unknown: never let
+ * go with its package ready to be sent again (2026-11-27, the test case 19).
  *
  * Pure over ONE's calls, the driver of the court's screen and the panel, so it is tested with stand-ins of them.
  */
@@ -94,7 +98,15 @@ const KEEP_EVERY_MS = 60_000;
 const SCREEN_EVERY_MS = 1_500;
 const STATE_EVERY_TICKS = 3;
 
-type FilingEnd = { kind: "filed" } | { kind: "stop"; why: string; unknown: boolean };
+/** How one filing ended: filed, or the batch stops with why (`filed` when the lawyer's own press filed it first). */
+type FilingEnd = { kind: "filed" } | { kind: "stop"; why: string; unknown: boolean; filed?: boolean };
+
+/**
+ * What the court's screen shows after the lawyer said stop at a pause: `same` where the pause left it (nothing was
+ * pressed there), `receipt` for the court's receipt of this filing (their own press filed it), `unread` when it moved
+ * and could not be read, `other` for anything else.
+ */
+type AfterPause = "same" | "receipt" | "unread" | "other";
 
 export async function runBatch(input: BatchRunInput): Promise<BatchRunEnd> {
   const { api, batchId } = input;
@@ -145,6 +157,26 @@ export async function runBatch(input: BatchRunInput): Promise<BatchRunEnd> {
     }
   }
 
+  /**
+   * After the lawyer said stop at a pause: what they did on the court's screen meanwhile, read once (by the map, else by
+   * the AI). A receipt counts as this filing's only where ONE had done something in it, as the run reads it too.
+   */
+  async function lookAfterPause(filing: ExtensionFiling, screen: ScreenState | null): Promise<AfterPause> {
+    const frames = await input.driver.capture().catch(() => null);
+    if (!frames || frames.length === 0) return "unread";
+    if (screen && sameScreen(screen.signature, signatureOf(frames))) return "same";
+    const left = screen ? pathStepOf(screen.titulo ?? screen.signature.titulo, screen.done) : null;
+    const path = [...(screen?.path ?? []), ...(left ? [left] : [])];
+    const known = stepFor(map, frames, filing.facts);
+    let kind = known?.tipo ?? null;
+    if (!known) {
+      const read = await api.plan(filing.id, filing.claim, frames, [], path);
+      if (!read.ok || !read.value.plan) return "unread";
+      kind = read.value.plan.tela.tipo;
+    }
+    return kind === "recibo" && path.length > 0 ? "receipt" : "other";
+  }
+
   async function fileOne(filing: ExtensionFiling): Promise<FilingEnd> {
     const files = new Map(filing.files.map((file) => [file.position, file]));
     const learned: LearnedStep[] = [];
@@ -183,6 +215,14 @@ export async function runBatch(input: BatchRunInput): Promise<BatchRunEnd> {
       return word;
     };
 
+    // The lawyer's own press may have taken it to the court: the database marks it as going with nothing asked (0312).
+    const markAtCourt = async (): Promise<{ ok: boolean; code: string }> => {
+      const at = await api.atCourt(filing.id, filing.claim);
+      if (!at.ok) return { ok: false, code: at.error };
+      marked = true;
+      return { ok: true, code: at.value.code };
+    };
+
     for (;;) {
       const run = await runFiling({
         driver: input.driver,
@@ -210,6 +250,7 @@ export async function runBatch(input: BatchRunInput): Promise<BatchRunEnd> {
           }
           return { ok: false, code: going.ok ? going.value.code : going.error };
         },
+        atCourt: markAtCourt,
       });
       learned.push(...run.learned);
       aiScreens += run.aiScreens;
@@ -235,10 +276,18 @@ export async function runBatch(input: BatchRunInput): Promise<BatchRunEnd> {
         return { kind: "filed" };
       }
       if (outcome.kind === "unknown") {
+        // Nothing marked as going, and what was pressed may have reached the court all the same (the lawyer's own
+        // press while ONE waited for their word, or a receipt whose mark did not take): the database is told it may be
+        // there, and the filing is kept as unknown for a lawyer to look (2026-11-27: it was let go, and its package
+        // was ready to be sent again).
+        const wasMarked = marked;
+        if (!marked) await markAtCourt();
         if (marked) {
           await api.result(filing.id, filing.claim, {
             outcome: "unknown",
-            message: "A tela do tribunal não mostrou o recibo depois do envio.",
+            message: wasMarked
+              ? "A tela do tribunal não mostrou o recibo depois do envio."
+              : "A tela do tribunal seguiu sem o envio marcado pelo ONE, e a ação pode ter chegado ao tribunal.",
           });
         }
         return { kind: "stop", why: "unknown_outcome", unknown: true };
@@ -266,6 +315,32 @@ export async function runBatch(input: BatchRunInput): Promise<BatchRunEnd> {
         });
         return { kind: "stop", why: "stopped_after_sending", unknown: true };
       }
+      // The lawyer said stop: what they did on the court's screen during the pause may have filed it (the court's own
+      // button pressed by hand). The court's receipt there is their filing, recorded as such; a screen that moved and
+      // could not be read keeps the filing as unknown. ONE's own browser, with nobody at its screen, stops as it says.
+      if (word === "stop") {
+        const after = await lookAfterPause(filing, run.screen);
+        if (after === "receipt") {
+          await markAtCourt();
+          if (!marked) return { kind: "stop", why: "unknown_outcome", unknown: true };
+          const receipt = await input.driver.text().catch(() => "");
+          const number = receiptNumber(receipt);
+          const recorded = await api.result(filing.id, filing.claim, { outcome: "filed", number, receipt });
+          if (!recorded.ok) return { kind: "stop", why: "not_recorded", unknown: true };
+          input.panel.tell({ kind: "filed", filing, number });
+          return { kind: "stop", why: "by_lawyer", unknown: false, filed: true };
+        }
+        if (after === "unread") {
+          await markAtCourt();
+          if (marked) {
+            await api.result(filing.id, filing.claim, {
+              outcome: "unknown",
+              message: "O protocolo parou depois de a tela do tribunal mudar, e o ONE não conseguiu lê-la.",
+            });
+          }
+          return { kind: "stop", why: "stopped_after_sending", unknown: true };
+        }
+      }
       return { kind: "stop", why: typeof word === "object" ? word.stop : "by_lawyer", unknown: false };
     }
   }
@@ -285,6 +360,7 @@ export async function runBatch(input: BatchRunInput): Promise<BatchRunEnd> {
         filed += 1;
         continue;
       }
+      if (end.filed) filed += 1;
       if (end.unknown) unknown += 1;
       await stop(end.why);
       return { filed, unknown, stopped: end.why, lookFor: end.unknown ? filing : null };

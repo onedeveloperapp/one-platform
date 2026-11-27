@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { MappedField, MappedScreen } from "@/lib/court-extension/capture";
 import { filingFactsOf, type ToSend } from "@/lib/court-robot/facts";
-import { type LearnedStep, learnedStep, stepFor } from "@/lib/court-robot/map";
+import { type LearnedStep, learnedStep, signatureOf, stepFor } from "@/lib/court-robot/map";
 import {
   checkPlan,
   fieldsByTarget,
@@ -14,6 +14,7 @@ import {
   targetKey,
 } from "@/lib/court-robot/plan";
 import {
+  OTHER_RECEIPT_QUESTION,
   type PlanInput,
   runFiling,
   type ScreenDriver,
@@ -257,6 +258,7 @@ describe("ONE filing on a court's screen", () => {
         going.push(court.clicks.join(","));
         return { ok: true, code: "sending" };
       },
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
 
     expect(result.outcome).toEqual({ kind: "filed", number: "10001230720998260100" });
@@ -295,6 +297,7 @@ describe("ONE filing on a court's screen", () => {
         told += 1;
         return { ok: true, code: "sending" };
       },
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(result.outcome).toEqual({ kind: "not_confirmed" });
     expect(told).toBe(0);
@@ -314,6 +317,7 @@ describe("ONE filing on a court's screen", () => {
       confirm: async () => "go",
       map: null,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     const map: LearnedStep[] = JSON.parse(JSON.stringify(learnedRun.learned));
     // The map holds no value, no person and no number of a lawsuit.
@@ -338,6 +342,7 @@ describe("ONE filing on a court's screen", () => {
       },
       map,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(result.outcome).toEqual({ kind: "filed", number: "10001230720998260100" });
     expect(asked).toBe(0);
@@ -361,6 +366,7 @@ describe("ONE filing on a court's screen", () => {
       confirm: async () => "go",
       map: null,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(result.outcome).toEqual({ kind: "code" });
     expect(court.values.size).toBe(0);
@@ -386,6 +392,7 @@ describe("ONE filing on a court's screen", () => {
       confirm: async () => "go",
       map: null,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(result.outcome).toEqual({ kind: "stuck", why: "unknown_fact" });
     expect(court.values.size).toBe(0);
@@ -411,6 +418,7 @@ describe("ONE filing on a court's screen", () => {
         going.push(court.screen);
         return { ok: true, code: "sending" };
       },
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(result.outcome).toEqual({ kind: "filed", number: "10001230720998260100" });
     expect(going).toEqual([2]);
@@ -433,6 +441,7 @@ describe("ONE filing on a court's screen", () => {
       },
       map: null,
       beforeSend: async () => ({ ok: false, code: "batch_not_running" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(result.outcome).toEqual({ kind: "unknown" });
   });
@@ -451,6 +460,7 @@ describe("ONE filing on a court's screen", () => {
       },
       map: null,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(confirmedRun.outcome).toEqual({ kind: "filed", number: "10001230720998260100" });
 
@@ -473,6 +483,7 @@ describe("ONE filing on a court's screen", () => {
         marks += 1;
         return { ok: true, code: "sending" };
       },
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(resumed.outcome).toEqual({ kind: "filed", number: "10001230720998260100" });
     expect(marks).toBe(0);
@@ -492,6 +503,7 @@ describe("ONE filing on a court's screen", () => {
       confirm: async () => "go",
       map: null,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(lost.outcome).toEqual({ kind: "unknown" });
     expect(onForm.clicks).toEqual([]);
@@ -523,6 +535,7 @@ describe("ONE filing on a court's screen", () => {
       confirm: async () => "go",
       map: null,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(result.outcome).toEqual({ kind: "unknown" });
   });
@@ -542,6 +555,7 @@ describe("ONE filing on a court's screen", () => {
       confirm: async () => "go",
       map: null,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(first.outcome).toEqual({ kind: "login" });
     expect(planned).toHaveLength(0);
@@ -564,6 +578,7 @@ describe("ONE filing on a court's screen", () => {
       confirm: async () => "go",
       map: null,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(sent.outcome).toEqual({ kind: "unknown" });
   });
@@ -581,6 +596,7 @@ describe("ONE filing on a court's screen", () => {
       confirm: async () => "go",
       map: null,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(result.outcome.kind).toBe("filed");
     // "Finalizar" may send (ONE's own rule: in another system it does) and so does the summary's confirmation.
@@ -724,6 +740,7 @@ const pjeRun = (court: StandInPje, planner: (input: PlanInput) => Promise<Screen
     confirm: async () => "go",
     map: null,
     beforeSend: async () => ({ ok: true, code: "sending" }),
+    atCourt: async () => ({ ok: true, code: "sending" }),
   });
 
 describe("a screen whose lists load one after the other (the PJe of TJRJ, 2026-11-26)", () => {
@@ -948,6 +965,7 @@ describe("the target a plan names", () => {
       confirm: async () => "go",
       map: null,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(court.chosen.get("#materia")).toBe("1215");
     expect(result.outcome).toEqual({ kind: "stuck", why: "no_plan" });
@@ -1036,6 +1054,7 @@ describe("the PJe's signature with the lawyer's certificate", () => {
       confirm: async () => "go" as const,
       map: null,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     };
     const first = await runFiling(base);
     expect(first.outcome).toEqual({ kind: "question", question: SIGN_QUESTION });
@@ -1116,6 +1135,7 @@ describe("the path of a filing ONE started itself (the PJe of TJRJ, 2026-11-27)"
     confirm: async () => "go" as const,
     map: null,
     beforeSend: async () => ({ ok: true, code: "sending" }),
+    atCourt: async () => ({ ok: true, code: "sending" }),
   });
   const SUBJECTS = "Cadastro de processo · Assuntos";
 
@@ -1286,6 +1306,7 @@ describe("the PJe's documents, where the petition has a field of its own (2026-1
       confirm: async () => "go",
       map: null,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
       maxScreens: 3,
     });
     expect(court.ticked).toBe(false);
@@ -1317,8 +1338,84 @@ describe("the PJe's documents, where the petition has a field of its own (2026-1
       confirm: async () => "go",
       map: null,
       beforeSend: async () => ({ ok: true, code: "sending" }),
+      atCourt: async () => ({ ok: true, code: "sending" }),
     });
     expect(result.outcome).toEqual({ kind: "stuck", why: "secrecy_not_asked" });
     expect(court.ticked).toBe(false);
+  });
+});
+
+describe("the court's receipt after the lawyer pressed its button themself (the test case 19, 2026-11-27)", () => {
+  /** The documents' screen ONE paused on, with the file it attached there: a filing it started itself. */
+  async function pausedOnDocuments(court: StandInCourt) {
+    court.screen = 1;
+    const signature = signatureOf(await court.capture());
+    return {
+      signature,
+      done: [
+        {
+          acao: { fazer: "anexar" as const, alvo: T("arquivo"), arquivo: 1 },
+          resultado: "ok",
+          rotulo: "Escolher arquivo",
+        },
+      ],
+      titulo: "Documentos",
+      path: [],
+    };
+  }
+
+  const inputOf = (court: StandInCourt, calls: string[], atCourt: { ok: boolean; code: string }) => ({
+    driver: court,
+    planner: scriptedPlanner([]),
+    system: "eproc do TJSP",
+    facts: FACTS,
+    file: async () => PDF,
+    learning: true,
+    confirm: async () => "stop" as const,
+    map: null,
+    beforeSend: async () => {
+      calls.push("beforeSend");
+      // While ONE learns the system, its own press waits for the lawyer's word, which nobody asked here.
+      return { ok: false, code: "awaits_confirmation" };
+    },
+    atCourt: async () => {
+      calls.push("atCourt");
+      return atCourt;
+    },
+  });
+
+  it("is their filing: marked as going with nothing asked, never through the check of ONE's own press, and filed", async () => {
+    const court = new StandInCourt();
+    const resume = await pausedOnDocuments(court);
+    // The lawyer signed, pressed the court's own buttons, and said "Continuar" on its receipt.
+    court.screen = 3;
+    const calls: string[] = [];
+    const result = await runFiling({ ...inputOf(court, calls, { ok: true, code: "sending" }), resume });
+
+    expect(result.outcome).toEqual({ kind: "filed", number: "10001230720998260100" });
+    expect(calls).toEqual(["atCourt"]);
+    expect(court.clicks).toEqual([]);
+  });
+
+  it("is unknown when the database cannot mark it: never filed, never not sent", async () => {
+    const court = new StandInCourt();
+    const resume = await pausedOnDocuments(court);
+    court.screen = 3;
+    const calls: string[] = [];
+    const result = await runFiling({ ...inputOf(court, calls, { ok: false, code: "not_working" }), resume });
+
+    expect(result.outcome).toEqual({ kind: "unknown" });
+    expect(calls).toEqual(["atCourt"]);
+  });
+
+  it("a filing that opens on a receipt, nothing done in it yet, asks for a new petition and marks nothing", async () => {
+    const court = new StandInCourt();
+    // The receipt of the lawsuit before it in the batch, still on the screen.
+    court.screen = 3;
+    const calls: string[] = [];
+    const result = await runFiling(inputOf(court, calls, { ok: true, code: "sending" }));
+
+    expect(result.outcome).toEqual({ kind: "question", question: OTHER_RECEIPT_QUESTION });
+    expect(calls).toEqual([]);
   });
 });

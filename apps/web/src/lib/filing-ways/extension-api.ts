@@ -350,6 +350,26 @@ async function sending(
   return answered({ going: answer.ok === true, code: String(answer.code ?? "not_working") });
 }
 
+/**
+ * What the lawyer's own press may have taken to the court: the court's receipt on the screen with nothing ONE pressed
+ * that may send, or their press while ONE waited for their word. The database marks the filing as going with no word
+ * and no check asked (0312), so its outcome is recorded and it is never let go with its package ready again.
+ */
+async function atCourt(
+  deps: ExtensionDeps,
+  linked: Linked,
+  submissionId: string,
+  claim: number,
+): Promise<ExtensionAnswer> {
+  const found = await filingOf(deps.service, linked, submissionId);
+  if (!found) return refused("not_found");
+  const { data, error } = await deps.service.rpc("filing_submission_at_court", {
+    target_submission: submissionId,
+    target_claim: claim,
+  });
+  return codeAnswer(data, error);
+}
+
 /** The path ONE learned at the system in this filing, kept as a map it still learns. */
 async function path(
   deps: ExtensionDeps,
@@ -469,6 +489,7 @@ export async function handleExtensionCall(call: ExtensionCall, deps: ExtensionDe
     if (claim === null) return refused("not_working");
     if (action === "segurar") return hold(deps, linked, id, claim);
     if (action === "enviando") return sending(deps, linked, id, claim);
+    if (action === "tribunal") return atCourt(deps, linked, id, claim);
   }
   return refused("not_found");
 }

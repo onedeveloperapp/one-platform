@@ -6,7 +6,7 @@ import type { OneAnswer, OneApi } from "@/lib/court-extension/one-api";
 import { filingFactsOf, type ToSend } from "@/lib/court-robot/facts";
 import type { LearnedStep } from "@/lib/court-robot/map";
 import { type ScreenPlan, type Target, targetKey } from "@/lib/court-robot/plan";
-import type { ScreenDriver } from "@/lib/court-robot/runner";
+import { OTHER_RECEIPT_QUESTION, type ScreenDriver } from "@/lib/court-robot/runner";
 import type { ExtensionFiling } from "@/lib/filing-ways/extension-protocol";
 
 // ---------- A stand-in eproc of four screens, as the lawyer's tab shows it ----------
@@ -219,6 +219,7 @@ class StandInOne {
   queue: ExtensionFiling[];
   confirmedInOne = new Set<string>();
   sendingRefused = false;
+  atCourtRefused = false;
   learning: Map<string, boolean>;
   constructor(filings: ExtensionFiling[]) {
     this.queue = filings.slice();
@@ -275,6 +276,10 @@ class StandInOne {
         return this.sendingRefused
           ? yes({ going: false, code: "batch_not_running" })
           : yes({ going: true, code: "sending" });
+      },
+      atCourt: async (...args) => {
+        record("atCourt", args);
+        return this.atCourtRefused ? { ok: false, error: "not_working" } : yes({ code: "sending" });
       },
       path: async (...args) => {
         record("path", args);
@@ -489,5 +494,158 @@ describe("a batch filed by the lawyer's extension", () => {
     expect(end.stopped).toBe("court_question");
     expect(one.calls.find((call) => call.name === "finish")?.args[2]).toBe("court_question");
     expect(one.names()).not.toContain("sending");
+    expect(one.names()).not.toContain("atCourt");
+  });
+});
+
+/**
+ * ONE as the extension calls it, the AI stopping on the documents for the lawyer (the PJe's signature, which only they
+ * do), and reading the court's other screens as the stand-in does; a screen in `unread` cannot be read.
+ */
+function pausingOnDocuments(one: StandInOne, unread: string[] = []): OneApi {
+  const api = one.api();
+  const plan = api.plan;
+  api.plan = async (filingId, claim, screen, done, path) => {
+    const heading = screen[0]?.headings[0] ?? "";
+    if (unread.some((words) => heading.includes(words))) return { ok: false, error: "unavailable" };
+    if (heading.includes("Documentos")) {
+      one.calls.push({ name: "plan", args: [filingId, claim, screen, done, path] });
+      return {
+        ok: true,
+        value: {
+          plan: {
+            tela: { tipo: "formulario", titulo: heading },
+            acoes: [],
+            pronto: false,
+            pergunta: "assine os documentos",
+          },
+        },
+      };
+    }
+    return plan(filingId, claim, screen, done, path);
+  };
+  return api;
+}
+
+describe("what the lawyer's own press takes to the court (the test case 19, 2026-11-27)", () => {
+  it("filed by hand at a pause and taken up with 'Continuar', it is recorded from the court's receipt, no word asked", async () => {
+    const one = new StandInOne([filingOf("s1")]);
+    const tab = new StandInTab();
+    // At the pause on the documents, the lawyer signs and presses the court's own buttons up to its receipt.
+    const { panel } = panelOf({ pause: "continue", onPause: () => (tab.screen = 3) });
+    const end = await runBatch({ ...base(one, tab, panel), api: pausingOnDocuments(one) });
+
+    expect(end).toEqual({ filed: 1, unknown: 0, stopped: null, lookFor: null });
+    // Marked as going with nothing asked: never the check before ONE's own press, which waits for a word ONE never asked.
+    expect(one.names().filter((name) => name !== "plan")).toEqual([
+      "next",
+      "atCourt",
+      "path",
+      "result",
+      "next",
+      "finish",
+    ]);
+    const result = one.calls.find((call) => call.name === "result")?.args[2] as { outcome: string; number: string };
+    expect(result).toMatchObject({ outcome: "filed", number: "10001230720998260100" });
+    expect(tab.clicks).toEqual(["#btnProxima"]);
+  });
+
+  it("filed by hand at a pause and stopped with 'Parar', ONE reads the court's receipt once and records their filing", async () => {
+    const one = new StandInOne([filingOf("s1"), filingOf("s2")]);
+    const tab = new StandInTab();
+    const { panel, told } = panelOf({ pause: "stop", onPause: () => (tab.screen = 3) });
+    const end = await runBatch({ ...base(one, tab, panel), api: pausingOnDocuments(one) });
+
+    expect(end).toEqual({ filed: 1, unknown: 0, stopped: "by_lawyer", lookFor: null });
+    expect(one.names().filter((name) => name !== "plan")).toEqual(["next", "atCourt", "result", "finish"]);
+    expect(one.calls.find((call) => call.name === "finish")?.args[2]).toBe("by_lawyer");
+    expect(told).toContain("filed");
+  });
+
+  it("stopped at a pause where nothing moved, the filing is let go and nothing is marked", async () => {
+    const one = new StandInOne([filingOf("s1")]);
+    const tab = new StandInTab();
+    const { panel } = panelOf({ pause: "stop" });
+    const end = await runBatch({ ...base(one, tab, panel), api: pausingOnDocuments(one) });
+
+    expect(end).toEqual({ filed: 0, unknown: 0, stopped: "by_lawyer", lookFor: null });
+    expect(one.names()).not.toContain("atCourt");
+    expect(one.names()).not.toContain("result");
+  });
+
+  it("stopped at a pause on the court's summary, which sends nothing yet, the filing is let go", async () => {
+    const one = new StandInOne([filingOf("s1")]);
+    const tab = new StandInTab();
+    const { panel } = panelOf({ pause: "stop", onPause: () => (tab.screen = 2) });
+    const end = await runBatch({ ...base(one, tab, panel), api: pausingOnDocuments(one) });
+
+    expect(end).toEqual({ filed: 0, unknown: 0, stopped: "by_lawyer", lookFor: null });
+    expect(one.names()).not.toContain("atCourt");
+  });
+
+  it("stopped at a pause on a screen that moved and cannot be read, the filing is kept as unknown for a lawyer to look", async () => {
+    const one = new StandInOne([filingOf("s1")]);
+    const tab = new StandInTab();
+    const { panel } = panelOf({ pause: "stop", onPause: () => (tab.screen = 2) });
+    const end = await runBatch({ ...base(one, tab, panel), api: pausingOnDocuments(one, ["Resumo"]) });
+
+    expect(end).toMatchObject({ filed: 0, unknown: 1, stopped: "stopped_after_sending" });
+    expect(end.lookFor?.id).toBe("s1");
+    const result = one.calls.find((call) => call.name === "result")?.args[2] as { outcome: string };
+    expect(result.outcome).toBe("unknown");
+    expect(one.calls.find((call) => call.name === "finish")?.args[2]).toBe("stopped_after_sending");
+  });
+
+  it("pressed by the lawyer while ONE waited, and refused by the check of ONE's own press, it is still marked as at the court", async () => {
+    const one = new StandInOne([filingOf("s1")]);
+    one.sendingRefused = true;
+    const tab = new StandInTab();
+    // The lawyer pressed "Finalizar" on the court's screen while the panel asked for their word.
+    const { panel } = panelOf({ word: "never", onWord: () => setTimeout(() => (tab.screen = 2), 0) });
+    const end = await runBatch(base(one, tab, panel));
+
+    expect(end).toMatchObject({ filed: 0, unknown: 1, stopped: "unknown_outcome" });
+    expect(end.lookFor?.id).toBe("s1");
+    const names = one.names();
+    expect(names.indexOf("atCourt")).toBeGreaterThan(names.indexOf("sending"));
+    const result = one.calls.find((call) => call.name === "result")?.args[2] as { outcome: string };
+    expect(result.outcome).toBe("unknown");
+    expect(tab.clicks).not.toContain("#btnConfirmar");
+  });
+
+  it("where the database cannot mark it either, nothing is recorded as filed and the batch stops as unknown", async () => {
+    const one = new StandInOne([filingOf("s1")]);
+    one.sendingRefused = true;
+    one.atCourtRefused = true;
+    const tab = new StandInTab();
+    const { panel } = panelOf({ word: "never", onWord: () => setTimeout(() => (tab.screen = 2), 0) });
+    const end = await runBatch(base(one, tab, panel));
+
+    expect(end).toMatchObject({ unknown: 1, stopped: "unknown_outcome" });
+    expect(one.names()).not.toContain("result");
+    // The stop says why, and the database keeps the filing as unknown from it (0312).
+    expect(one.calls.find((call) => call.name === "finish")?.args[2]).toBe("unknown_outcome");
+  });
+
+  it("a lawsuit that opens on the receipt of the one before it asks for a new petition, never taking that receipt for its own", async () => {
+    const one = new StandInOne([filingOf("s1", { learning: false }), filingOf("s2", { learning: false })]);
+    const tab = new StandInTab();
+    const questions: (string | null)[] = [];
+    const panel: RunPanel = {
+      ...panelOf({}).panel,
+      pause: async (paused) => {
+        questions.push(paused.question);
+        // The lawyer opens a new petition on the court's screen.
+        tab.screen = 0;
+        return "continue";
+      },
+    };
+    const end = await runBatch(base(one, tab, panel));
+
+    expect(end).toEqual({ filed: 2, unknown: 0, stopped: null, lookFor: null });
+    expect(questions).toEqual([OTHER_RECEIPT_QUESTION]);
+    expect(one.names()).not.toContain("atCourt");
+    // The second went through its own screens, and pressed its own button that sends, before its receipt.
+    expect(tab.clicks.filter((click) => click === "#btnConfirmar")).toHaveLength(2);
   });
 });

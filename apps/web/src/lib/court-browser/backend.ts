@@ -300,6 +300,9 @@ export function serverBackend(
     api(batch, started, hooks: PageHooks): OneApi {
       // The map each filing of this run saved, trusted once the court took that filing.
       const saved = new Map<string, string>();
+      // The filings the court took with nothing ONE pressed that sends: the path ONE followed proves nothing of the
+      // button that sends, so it is never trusted from them.
+      const unpressed = new Set<string>();
       const mine = async (filingId: string) => {
         const filing = await filingRowOf(service, filingId);
         return filing && filing.batch_id === batch.batchId ? filing : null;
@@ -398,6 +401,16 @@ export function serverBackend(
           return answered({ going: answer.ok === true, code: String(answer.code ?? "not_working") });
         },
 
+        async atCourt(filingId, claim) {
+          const { data, error } = await service.rpc("filing_submission_at_court", {
+            target_submission: filingId,
+            target_claim: claim,
+          });
+          const answer = codeAnswer(data, error);
+          if (answer.ok) unpressed.add(filingId);
+          return answer;
+        },
+
         async path(filingId, _claim, steps, aiScreens) {
           // A path that only followed the map adds nothing to it.
           if (!(aiScreens > 0)) return answered({ saved: false });
@@ -429,9 +442,15 @@ export function serverBackend(
             pdf,
           });
           if (!recorded.ok) return refused(recorded.code);
-          // What ONE learned at the system, followed to a filing its lawyer confirmed and the court took: trusted.
+          // What ONE learned at the system, followed to a filing its lawyer confirmed and the court took after ONE's own
+          // press: trusted.
           const mapId = saved.get(filingId) ?? started.mapId;
-          if (batch.learning && mapId && (recorded.code === "filed" || recorded.code === "filed_unnumbered")) {
+          if (
+            batch.learning &&
+            mapId &&
+            !unpressed.has(filingId) &&
+            (recorded.code === "filed" || recorded.code === "filed_unnumbered")
+          ) {
             await service.rpc("trust_court_screen_map", { target_map: mapId, target_submission: filingId });
           }
           return answered({ code: recorded.code });

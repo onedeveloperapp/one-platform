@@ -40,6 +40,12 @@ export type OneApi = {
   confirm(filingId: string): Promise<OneAnswer<{ code: string }>>;
   state(filingId: string): Promise<OneAnswer<ExtensionFilingState>>;
   sending(filingId: string, claim: number): Promise<OneAnswer<{ going: boolean; code: string }>>;
+  /**
+   * What the lawyer's own press may have taken to the court (the court's receipt on the screen with nothing ONE pressed
+   * that may send, or their press while ONE waited for their word): the database marks the filing as going with no word
+   * and no check asked (0312), so what came of it is recorded and the filing is never let go.
+   */
+  atCourt(filingId: string, claim: number): Promise<OneAnswer<{ code: string }>>;
   path(
     filingId: string,
     claim: number,
@@ -103,6 +109,7 @@ export function oneApi(base: string, token: () => string | null, fetcher: Fetch)
     confirm: (filingId) => call("POST", `envios/${filingId}/confirmar`, {}),
     state: (filingId) => call("POST", `envios/${filingId}/estado`, {}),
     sending: (filingId, claim) => call("POST", `envios/${filingId}/enviando`, { claim }),
+    atCourt: (filingId, claim) => call("POST", `envios/${filingId}/tribunal`, { claim }),
     path: (filingId, claim, steps, aiScreens) =>
       call("POST", `envios/${filingId}/caminho`, { claim, steps, aiScreens }),
     result: (filingId, claim, outcome) => call("POST", `envios/${filingId}/resultado`, { claim, ...outcome }),
