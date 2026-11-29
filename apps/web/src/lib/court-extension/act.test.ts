@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { act, bytesOf, frameText, lineByWords, plainWords, targetIn, watchChanges } from "@/lib/court-extension/act";
+import {
+  act,
+  bytesOf,
+  frameRows,
+  frameText,
+  lineByWords,
+  plainWords,
+  targetIn,
+  watchChanges,
+} from "@/lib/court-extension/act";
 
 // A step of an eproc as the extension meets it. Every person, number and address here is invented.
 const STEP = `
@@ -154,6 +163,23 @@ describe("ONE's extension acting on a court's screen", () => {
     document.body.append(document.createElement("p"));
     await Promise.resolve();
     expect(watched.stillFor()).toBe(0);
+  });
+
+  it("reads each innermost line of the frame's tables, its cells joined, for a lookup (0314)", () => {
+    // A layout table holding the court's list: its line would join every lawsuit of the list in one.
+    document.body.innerHTML = `
+      <table><tr><td>
+        <table>
+          <tr><th>Processo</th><th>Autuação</th><th>Polo ativo</th></tr>
+          <tr><td>PJEC 3140001-10.2099.8.26.0100</td><td>27/11/2026</td><td>CLIENTE UM DE TESTE</td></tr>
+          <tr><td>PJEC 3140002-92.2099.8.26.0100</td><td>28/11/2026</td><td>OUTRA PESSOA</td></tr>
+        </table>
+      </td></tr></table>`;
+    expect(frameRows(document)).toEqual([
+      "Processo | Autuação | Polo ativo",
+      "PJEC 3140001-10.2099.8.26.0100 | 27/11/2026 | CLIENTE UM DE TESTE",
+      "PJEC 3140002-92.2099.8.26.0100 | 28/11/2026 | OUTRA PESSOA",
+    ]);
   });
 
   it("brings each element into view before acting on it, as a person scrolls to a field (2026-11-26)", () => {

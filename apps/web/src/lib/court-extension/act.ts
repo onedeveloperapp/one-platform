@@ -190,6 +190,28 @@ export function frameText(document: Document): string {
 }
 
 /**
+ * Each line of the frame's tables, its cells joined by " | " (0314): where a lookup finds the lawsuit on the court's
+ * list, read by the extension's own code, never sent to the AI. Only the innermost lines (a line that holds a table is
+ * a layout's, and would join every lawsuit of the list in one), at most 500 of 2,000 characters.
+ */
+export function frameRows(document: Document): string[] {
+  const rows: string[] = [];
+  for (const row of Array.from(document.querySelectorAll("tr"))) {
+    if (row.querySelector("table")) continue;
+    const cells = Array.from(row.children).filter((cell) => cell.tagName === "TD" || cell.tagName === "TH");
+    const texts = (cells.length > 0 ? cells : [row]).map((cell) =>
+      String((cell as HTMLElement).innerText ?? cell.textContent ?? "")
+        .replace(/\s+/g, " ")
+        .trim(),
+    );
+    const text = texts.filter(Boolean).join(" | ");
+    if (text) rows.push(text.slice(0, 2_000));
+    if (rows.length >= 500) break;
+  }
+  return rows;
+}
+
+/**
  * How long the frame has been still: the time since its last change, watched from when the extension started on it.
  * A step is settled when every frame is complete and still for a moment.
  */

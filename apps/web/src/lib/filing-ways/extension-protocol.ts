@@ -10,6 +10,7 @@ import {
   screenParams,
 } from "@/lib/court-extension/capture";
 import type { FilingFacts } from "@/lib/court-robot/facts";
+import type { LookupFacts } from "@/lib/court-robot/lookup";
 import type { CaseShape, LearnedStep, ScreenSignature } from "@/lib/court-robot/map";
 import {
   type DoneAction,
@@ -62,7 +63,50 @@ export type ExtensionBatch = {
   learning: boolean;
 };
 
-export type ExtensionSituation = { lawyer: string; firm: string; batches: ExtensionBatch[] };
+/**
+ * A filing of the lawyer's that may be at the court, owed a lookup in the court's system by their extension (0314):
+ * where, which case, for whom and when it went.
+ */
+export type ExtensionLookupOwed = {
+  submissionId: string;
+  system: ExtensionSystem;
+  caseSeq: number | null;
+  /** Who the lawsuit is for, as the panel names it: the first claimant's first name. */
+  client: string;
+  sentAt: string | null;
+};
+
+/**
+ * What the lawyer's extension may do: the batches they approved, and the filings it may look up (absent where ONE's
+ * backend is from before 0314).
+ */
+export type ExtensionSituation = {
+  lawyer: string;
+  firm: string;
+  batches: ExtensionBatch[];
+  lookups?: ExtensionLookupOwed[];
+};
+
+/** A lookup the extension holds under its claim, with what it looks for (the values only its own code types). */
+export type ExtensionLookup = {
+  id: string;
+  claim: number;
+  system: ExtensionSystem;
+  caseSeq: number | null;
+  client: string;
+  facts: LookupFacts;
+};
+
+/** What the extension says came of a lookup. */
+export type ExtensionLookupOutcome = {
+  outcome: "found" | "not_found" | "unclear" | "stopped";
+  number?: string | null;
+  /** The court's list as the extension read it: the row of the lawsuit, kept as its receipt. */
+  receipt?: string | null;
+  /** The day the court's list shows of it (YYYY-MM-DD). */
+  day?: string | null;
+  error?: string | null;
+};
 
 export type ExtensionLinked = { token: string; lawyer: string; firm: string };
 
@@ -288,7 +332,8 @@ const DOINGS: readonly PlanAction["fazer"][] = [
 ];
 
 /** A fact's key as `filingFactsOf` writes them: `processo.classe`, `autor.1.cpf`, `autor.2.representante.nome`. */
-const FACT_KEY = /^(processo|autor|reu|advogado)(\.[a-z0-9_]{1,40}){1,3}$/;
+// The facts of a filing, and of a lookup of one (`consulta.cpf`, 0314).
+const FACT_KEY = /^(processo|autor|reu|advogado|consulta)(\.[a-z0-9_]{1,40}){1,3}$/;
 
 function actionOf(raw: unknown): PlanAction | null {
   if (typeof raw !== "object" || raw === null) return null;
@@ -407,6 +452,9 @@ const DONE_RESULTS = [
   "credential_field",
   "not_the_petition",
   "secrecy_not_asked",
+  // A lookup's (0314): what a lookup never presses, and a court's list read without the lawsuit on it.
+  "never_in_lookup",
+  "lista_sem_o_processo",
 ] as const;
 const DONE_MOST = 40;
 

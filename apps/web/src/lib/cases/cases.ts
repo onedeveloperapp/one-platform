@@ -265,6 +265,10 @@ export const EVENT_KEY: Record<string, string> = {
   filed_by_one: "case-event-filed-by-one",
   // The number of a lawsuit ONE took to the court without reading the answer, read at the DJEN (0313).
   filed_found_at_djen: "case-event-filed-found-at-djen",
+  // A lookup of such a lawsuit in the court's system by a lawyer's extension (0314).
+  filed_found_at_court: "case-event-filed-found-at-court",
+  filing_not_found_at_court: "case-event-filing-not-found-at-court",
+  filing_unclear_at_court: "case-event-filing-unclear-at-court",
   filing_refused: "case-event-filing-refused",
   filing_unknown: "case-event-filing-unknown",
   filing_failed: "case-event-filing-failed",

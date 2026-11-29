@@ -306,6 +306,8 @@ select is(
     -- The kind of piece a firm's model of the process writes (0244) is the platform's, which is never deleted.
     'draft_templates.piece_kind',
     'filing_batches.system_key',
+    -- The system a lookup of a filing looks in (0314) is the platform's, never deleted.
+    'filing_lookups.system_key',
     'filing_package_items.file_id',
     'filing_package_items.signed_file_id',
     'filing_receipts.file_id',

@@ -17,12 +17,20 @@ import {
   TOKEN_PATTERN,
 } from "@/lib/filing-ways/extension-protocol";
 import {
+  type LookupDeps,
+  lookupRowOf,
+  lookupsOwed,
+  planLookupScreen,
+  recordLookup,
+  startLookup,
+  touchLookup,
+} from "@/lib/filing-ways/lookups";
+import {
   type FilingRow,
   filingRowOf,
   nextFiling,
   planScreen,
   recordFiling,
-  type ScreenFilingDeps,
   systemOf,
 } from "@/lib/filing-ways/screen-filing";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -52,7 +60,7 @@ export type ExtensionCall = {
   body: Record<string, unknown> | null;
 };
 
-export type ExtensionDeps = ScreenFilingDeps;
+export type ExtensionDeps = LookupDeps;
 
 export type ExtensionAnswer = { status: number; body: Record<string, unknown> };
 
@@ -196,6 +204,9 @@ async function situation(deps: ExtensionDeps, linked: Linked): Promise<Extension
     : { data: [], error: null };
   if (counts.error) return refused("unavailable");
   const bySystem = new Map(((systems.data ?? []) as ExtensionSystem[]).map((system) => [system.key, system]));
+  // The filings the lawyer's extension may look up in the court's system (0314); none said while they cannot be read,
+  // the batches going on all the same, and asked again at the panel's next reading.
+  const lookups = (await lookupsOwed(service, linked.orgId, linked.userId, bySystem)) ?? [];
   const learned = new Set(((trusted.data ?? []) as { system_key: string }[]).map((row) => row.system_key));
   const filings = (counts.data ?? []) as { batch_id: string; status: string }[];
   const list: ExtensionBatch[] = rows.flatMap((row) => {
@@ -213,7 +224,84 @@ async function situation(deps: ExtensionDeps, linked: Linked): Promise<Extension
       },
     ];
   });
-  return answered({ lawyer: names.lawyer, firm: names.firm, batches: list });
+  return answered({ lawyer: names.lawyer, firm: names.firm, batches: list, lookups });
+}
+
+// ---------- Lookups of a filing in the court's system (0314) ----------
+
+/** A lookup of the linked lawyer's, of their firm; null for any other. */
+async function lookupOf(deps: ExtensionDeps, linked: Linked, lookupId: string) {
+  const row = await lookupRowOf(deps.service, lookupId);
+  return row && row.org_id === linked.orgId && row.person_id === linked.userId ? row : null;
+}
+
+/** The extension starts looking up a filing of the lawyer's that may be at the court, with what it looks for. */
+async function lookupStart(deps: ExtensionDeps, linked: Linked, submissionId: string): Promise<ExtensionAnswer> {
+  const started = await startLookup(deps, linked, submissionId);
+  return started.ok ? answered({ lookup: started.lookup }) : refused(started.code);
+}
+
+/** The AI reads a screen of the lookup: the structure the extension sent, the facts by name. */
+async function lookupPlan(
+  deps: ExtensionDeps,
+  linked: Linked,
+  lookupId: string,
+  claim: number,
+  body: Record<string, unknown>,
+): Promise<ExtensionAnswer> {
+  const lookup = await lookupOf(deps, linked, lookupId);
+  if (!lookup) return refused("not_found");
+  const frames = readScreen(body.screen);
+  if (!frames) return refused("invalid_screen");
+  const reading = await planLookupScreen(deps, {
+    lookup,
+    claim,
+    frames,
+    done: readDone(body.done),
+    path: readPath(body.path),
+  });
+  return reading.ok ? answered({ plan: reading.plan }) : refused(reading.code);
+}
+
+async function lookupKeep(deps: ExtensionDeps, linked: Linked, lookupId: string, claim: number) {
+  const lookup = await lookupOf(deps, linked, lookupId);
+  if (!lookup) return refused("not_found");
+  const held = await touchLookup(deps.service, lookup.id, claim);
+  return held === null ? refused("unavailable") : answered({ held });
+}
+
+const LOOKUP_OUTCOMES = ["found", "not_found", "unclear", "stopped"] as const;
+
+/** What came of a lookup: the lawsuit found with its number and the court's list, not found, unclear, or stopped. */
+async function lookupResult(
+  deps: ExtensionDeps,
+  linked: Linked,
+  lookupId: string,
+  claim: number,
+  body: Record<string, unknown>,
+): Promise<ExtensionAnswer> {
+  const lookup = await lookupOf(deps, linked, lookupId);
+  if (!lookup) return refused("not_found");
+  if (lookup.claims !== claim || lookup.status !== "working") return refused("not_working");
+  const outcome = (LOOKUP_OUTCOMES as readonly unknown[]).includes(body.outcome)
+    ? (body.outcome as (typeof LOOKUP_OUTCOMES)[number])
+    : null;
+  if (!outcome) return refused("invalid_body");
+  const number = receiptDigits(body.number);
+  if (outcome === "found" && !number) return refused("invalid_body");
+  const recorded = await recordLookup(deps, {
+    orgId: linked.orgId,
+    lookupId: lookup.id,
+    claim,
+    systemKey: lookup.system_key,
+    outcome,
+    number,
+    day: typeof body.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : null,
+    // The court's list as the extension read it in the lawyer's browser: the lawsuit's row.
+    text: outcome === "found" ? receiptText(body.receipt) : null,
+    error: typeof body.error === "string" && ERROR_CODE.test(body.error) ? body.error : null,
+  });
+  return recorded.ok ? answered({ code: recorded.code }) : refused(recorded.code);
 }
 
 /**
@@ -490,6 +578,14 @@ export async function handleExtensionCall(call: ExtensionCall, deps: ExtensionDe
     if (action === "segurar") return hold(deps, linked, id, claim);
     if (action === "enviando") return sending(deps, linked, id, claim);
     if (action === "tribunal") return atCourt(deps, linked, id, claim);
+  }
+  // A lookup of a filing in the court's system (0314): started by the filing, then by the lookup.
+  if (area === "consultas") {
+    if (action === "iniciar") return lookupStart(deps, linked, id);
+    if (claim === null) return refused("not_working");
+    if (action === "tela") return lookupPlan(deps, linked, id, claim, body);
+    if (action === "manter") return lookupKeep(deps, linked, id, claim);
+    if (action === "resultado") return lookupResult(deps, linked, id, claim, body);
   }
   return refused("not_found");
 }

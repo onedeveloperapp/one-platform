@@ -52,6 +52,11 @@ export interface ScreenDriver {
   capture(): Promise<MappedScreen[]>;
   /** The page's visible text, read here only (never sent to the AI): the receipt's number. */
   text(): Promise<string>;
+  /**
+   * Each line of every table of the page, its cells joined, read here only (never sent to the AI): where a lookup
+   * finds the lawsuit on the court's list (0314). Absent where the page's lines stand for it.
+   */
+  rows?(): Promise<string[]>;
   fill(target: Target, value: string): Promise<boolean>;
   /** Picks a line of a list: by its code, or by the words of its text (a list the system filled after a search). */
   select(target: Target, choice: { code: string } | { text: string }): Promise<boolean>;

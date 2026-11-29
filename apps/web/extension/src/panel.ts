@@ -12,11 +12,14 @@ import { tabDriver } from "./driver";
 
 import { type BatchRunEnd, runBatch, type RunPanel } from "@/lib/court-extension/batch-run";
 import { COURT_SYSTEMS, courtSystemNames, courtSystemOf } from "@/lib/court-extension/capture";
+import { type LookupPanel, type LookupsRunEnd, runLookups } from "@/lib/court-extension/lookup-run";
 import { oneApi } from "@/lib/court-extension/one-api";
 import type {
   ExtensionBatch,
   ExtensionFile,
   ExtensionFiling,
+  ExtensionLookup,
+  ExtensionLookupOwed,
   ExtensionSystem,
 } from "@/lib/filing-ways/extension-protocol";
 
@@ -157,6 +160,7 @@ async function loadHome(said = "") {
   }
   const { lawyer, firm, batches } = answer.value;
   element("home-who").textContent = `Ligada a ${[lawyer, firm].filter(Boolean).join(" · ")}`;
+  showLookups(answer.value.lookups ?? []);
   const list = element("home-batches");
   list.replaceChildren();
   if (batches.length === 0) {
@@ -169,6 +173,154 @@ async function loadHome(said = "") {
   }
   element("home-said").textContent = said;
   show("home");
+  await lookUpOnOpening(answer.value.lookups ?? []);
+}
+
+// ---------- Looking up filings that may be at the court (version 0.5, 0314) ----------
+
+/** The lookups were started by themselves once in this panel: they never start again unasked. */
+let lookedOnOpening = false;
+
+const lookupName = (lookup: ExtensionLookup | ExtensionLookupOwed) =>
+  [lookup.caseSeq ? `Caso ${lookup.caseSeq}` : "Ação", lookup.client].filter(Boolean).join(" · ");
+
+/** The filings of each system ONE may look up there: one box per system, with its button. */
+function showLookups(owed: readonly ExtensionLookupOwed[]) {
+  const holder = element("home-lookups");
+  holder.replaceChildren();
+  const bySystem = new Map<string, ExtensionLookupOwed[]>();
+  for (const item of owed) bySystem.set(item.system.key, [...(bySystem.get(item.system.key) ?? []), item]);
+  for (const items of bySystem.values()) {
+    const system = items[0]?.system;
+    if (!system) continue;
+    const box = document.createElement("div");
+    box.className = "box attention";
+    const title = document.createElement("h2");
+    title.textContent = `Conferir no ${system.name}`;
+    const text = document.createElement("p");
+    text.textContent =
+      `${plural(items.length, "ação pode ter chegado", "ações podem ter chegado")} ao tribunal sem o ONE ler a ` +
+      `resposta. O ONE procura no ${system.name} e guarda o número e o recibo no caso.`;
+    const names = document.createElement("p");
+    names.className = "muted";
+    names.textContent = items.map(lookupName).join(" · ");
+    const row = document.createElement("div");
+    row.className = "row";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "primary";
+    button.textContent = "Procurar agora";
+    button.addEventListener("click", () => void startLookups(system, items));
+    row.append(button);
+    box.append(title, text, names, row);
+    holder.append(box);
+  }
+}
+
+/**
+ * The first time the panel opens on a court's tab with filings to look up there, ONE looks them up by itself: the
+ * lawyer opened ONE's panel on the system, and nothing of a lookup sends anything to the court.
+ */
+async function lookUpOnOpening(owed: readonly ExtensionLookupOwed[]) {
+  if (lookedOnOpening || owed.length === 0) return;
+  lookedOnOpening = true;
+  const host = hostOf(await activeTab());
+  const here = owed.filter((item) => item.system.host === host);
+  const system = here[0]?.system;
+  if (system) await startLookups(system, here);
+}
+
+function showLookupsEnd(system: ExtensionSystem, end: LookupsRunEnd) {
+  element("end-title").textContent =
+    end.stopped === null ? `Procura no ${system.name} terminada` : `A procura no ${system.name} parou`;
+  const lines = [
+    end.found > 0
+      ? `${plural(end.found, "ação encontrada", "ações encontradas")}: o número e o recibo estão no caso, em ONE.`
+      : "",
+    end.notFound > 0
+      ? `${plural(end.notFound, "ação não apareceu", "ações não apareceram")} na consulta do ${system.name}. ` +
+        "Confira no tribunal e diga em ONE, no caso, o que encontrou."
+      : "",
+    end.unclear > 0
+      ? `${plural(end.unclear, "ação tem", "ações têm")} mais de um processo parecido no ${system.name}. ` +
+        "Confira e anexe em ONE, no caso, o recibo do certo."
+      : "",
+    end.stopped === null ? "" : "A procura parou antes do fim. O ONE procura de novo mais tarde.",
+  ].filter(Boolean);
+  element("end-text").textContent = lines.join(" ") || "Nada para conferir agora.";
+  element("end-look").hidden = true;
+  show("end");
+}
+
+/** The stop buttons say what they stop: the batch, or the lookup. */
+function stopWords(words: string) {
+  element("run-stop").textContent = words;
+  element("run-pause-stop").textContent = words;
+}
+
+async function startLookups(system: ExtensionSystem, owed: readonly ExtensionLookupOwed[]) {
+  const tab = await activeTab();
+  if (!tab?.id || hostOf(tab) !== system.host) {
+    element("home-said").textContent =
+      `Abra o ${system.name} nesta janela, entre com o seu login e toque em Procurar agora.`;
+    return;
+  }
+  stopping = false;
+  element("run-title").textContent = `Procurando no ${system.name}`;
+  element("run-now").textContent = "Começando.";
+  element("run-log").replaceChildren();
+  element("run-word").hidden = true;
+  element("run-pause").hidden = true;
+  element<HTMLButtonElement>("run-stop").disabled = false;
+  stopWords("Parar a procura");
+  show("run");
+
+  const panel: LookupPanel = {
+    tell(news) {
+      if (news.kind === "looking") {
+        element("run-now").textContent = `O ONE procura ${lookupName(news.lookup)} no ${system.name}.`;
+      } else if (news.kind === "found") {
+        const number = cnjOf(news.number);
+        log(`${lookupName(news.lookup)}: encontrada${number ? `, processo ${number}` : ""}.`);
+      } else if (news.kind === "not_found") {
+        log(`${lookupName(news.lookup)}: não apareceu na consulta do tribunal.`);
+      } else {
+        log(`${lookupName(news.lookup)}: mais de um processo parecido.`);
+      }
+    },
+    pause(pause) {
+      element("run-pause-text").textContent = pauseText(pause.kind, pause.question, system);
+      element("run-pause").hidden = false;
+      return new Promise<"continue" | "stop">((resolve) => {
+        pendingPause = (word) => {
+          pendingPause = null;
+          element("run-pause").hidden = true;
+          resolve(word);
+        };
+        if (stopping) pendingPause("stop");
+      });
+    },
+    stopped: () => stopping,
+  };
+
+  let end: LookupsRunEnd;
+  try {
+    end = await runLookups({
+      api,
+      driver: tabDriver(ext, tab.id, () => stopping),
+      system,
+      owed,
+      panel,
+      every: (ms, work) => {
+        const timer = setInterval(work, ms);
+        return () => clearInterval(timer);
+      },
+    });
+  } catch {
+    end = { found: 0, notFound: 0, unclear: 0, stopped: "unavailable" };
+  }
+  stopWords("Parar o lote");
+  showLookupsEnd(system, end);
 }
 
 element("home-refresh").addEventListener("click", () => void loadHome());
@@ -347,7 +499,7 @@ element("run-pause-stop").addEventListener("click", () => pendingPause?.("stop")
 element("run-stop").addEventListener("click", () => {
   stopping = true;
   element<HTMLButtonElement>("run-stop").disabled = true;
-  element("run-now").textContent = "Parando o lote.";
+  element("run-now").textContent = "Parando.";
   pendingWord?.("stop");
   pendingPause?.("stop");
 });

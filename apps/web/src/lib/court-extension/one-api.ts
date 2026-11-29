@@ -1,4 +1,5 @@
 import type { MappedScreen } from "@/lib/court-extension/capture";
+import type { LookupPlan } from "@/lib/court-robot/lookup";
 import type { LearnedStep } from "@/lib/court-robot/map";
 import type { DoneAction, PathStep, ScreenPlan } from "@/lib/court-robot/plan";
 import {
@@ -6,6 +7,8 @@ import {
   type ExtensionFiling,
   type ExtensionFilingState,
   type ExtensionLinked,
+  type ExtensionLookup,
+  type ExtensionLookupOutcome,
   type ExtensionSituation,
   type ExtensionStarted,
 } from "@/lib/filing-ways/extension-protocol";
@@ -59,6 +62,25 @@ export type OneApi = {
   ): Promise<OneAnswer<{ code: string }>>;
 };
 
+/**
+ * The calls of a lookup of a filing in the court's system (0314), the extension's alone: ONE's own browser looks
+ * nothing up.
+ */
+export type OneLookupApi = {
+  /** A lookup of a filing that may be at the court starts: the lookup, with what it looks for. */
+  lookupStart(submissionId: string): Promise<OneAnswer<{ lookup: ExtensionLookup }>>;
+  /** The AI's reading of a screen of the lookup, with what ONE did there and the screens before it. */
+  lookupPlan(
+    lookupId: string,
+    claim: number,
+    screen: MappedScreen[],
+    done: DoneAction[],
+    path: PathStep[],
+  ): Promise<OneAnswer<{ plan: LookupPlan | null }>>;
+  lookupKeep(lookupId: string, claim: number): Promise<OneAnswer<{ held: boolean }>>;
+  lookupResult(lookupId: string, claim: number, outcome: ExtensionLookupOutcome): Promise<OneAnswer<{ code: string }>>;
+};
+
 type Fetch = (
   url: string,
   init: { method: string; headers: Record<string, string>; body?: string },
@@ -68,7 +90,7 @@ type Fetch = (
 }>;
 
 /** ONE's calls from the extension, at ONE's address, with the token it holds (null before it is linked). */
-export function oneApi(base: string, token: () => string | null, fetcher: Fetch): OneApi {
+export function oneApi(base: string, token: () => string | null, fetcher: Fetch): OneApi & OneLookupApi {
   const root = `${base.replace(/\/+$/, "")}${EXTENSION_API}`;
 
   async function call<T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>): Promise<OneAnswer<T>> {
@@ -113,5 +135,10 @@ export function oneApi(base: string, token: () => string | null, fetcher: Fetch)
     path: (filingId, claim, steps, aiScreens) =>
       call("POST", `envios/${filingId}/caminho`, { claim, steps, aiScreens }),
     result: (filingId, claim, outcome) => call("POST", `envios/${filingId}/resultado`, { claim, ...outcome }),
+    lookupStart: (submissionId) => call("POST", `consultas/${submissionId}/iniciar`, {}),
+    lookupPlan: (lookupId, claim, screen, done, path) =>
+      call("POST", `consultas/${lookupId}/tela`, { claim, screen, done, path }),
+    lookupKeep: (lookupId, claim) => call("POST", `consultas/${lookupId}/manter`, { claim }),
+    lookupResult: (lookupId, claim, outcome) => call("POST", `consultas/${lookupId}/resultado`, { claim, ...outcome }),
   };
 }

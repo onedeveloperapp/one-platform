@@ -89,3 +89,68 @@ describe("the card of a lawsuit the court took", () => {
     expect(screen.queryByText(/\(protocolo/)).toBeNull();
   });
 });
+
+describe("the card of a lawsuit that may be at the court, and its lookup there (0314)", () => {
+  /** A filing of the lawyer's extension sent with no answer read, its lookup as given, at a system of the extension. */
+  const unknownOf = (lookup: { status: string; at: string } | null, ways: string[] = ["extension"]) =>
+    ({
+      status: "ready",
+      blocker: null,
+      held: null,
+      signature: { viewerSigns: true },
+      byOne: {
+        channel: null,
+        blocker: "no_channel",
+        mode: "auto",
+        screen: { key: "pje-tjrj", name: "PJe do TJRJ", ways, firmWay: "extension", lawyers: [], viewerId: null },
+        lookup,
+        submission: {
+          id: "s1",
+          status: "unknown",
+          channel: "extension",
+          protocol: null,
+          caseNumber: null,
+          message: null,
+          error: "no_answer",
+          attempts: 1,
+          retryAfter: null,
+          filedAt: null,
+          requested: false,
+        },
+      },
+    }) as unknown as CaseFiling;
+
+  it("says the number and the receipt came from ONE's lookup at the court", () => {
+    render(<Card filing={filingOf("filed", { protocol: null, error: "number_from_lookup" })} />);
+    expect(
+      screen.getByText(/O ONE achou esta ação no PJe do TJRJ e guardou o número do processo e o recibo\./),
+    ).toBeTruthy();
+  });
+
+  it("says ONE looks it up with the extension's panel open, and then what it found", () => {
+    render(<Card filing={unknownOf(null)} />);
+    expect(
+      screen.getByText(/Com o painel da extensão do ONE aberto no PJe do TJRJ, o ONE procura esta ação lá/),
+    ).toBeTruthy();
+    cleanup();
+    render(<Card filing={unknownOf({ status: "working", at: "2026-11-29T13:00:00Z" })} />);
+    expect(screen.getByText(/O ONE está procurando esta ação no PJe do TJRJ\./)).toBeTruthy();
+    cleanup();
+    render(<Card filing={unknownOf({ status: "not_found", at: "2026-11-29T13:32:00Z" })} />);
+    expect(
+      screen.getByText(
+        /O ONE procurou esta ação no PJe do TJRJ em 29\/11 às 10:32, e ela não apareceu na consulta do tribunal\./,
+      ),
+    ).toBeTruthy();
+    cleanup();
+    render(<Card filing={unknownOf({ status: "unclear", at: "2026-11-29T13:32:00Z" })} />);
+    expect(
+      screen.getByText(/mais de um processo parecido com esta ação\. Anexe abaixo o recibo do certo\./),
+    ).toBeTruthy();
+  });
+
+  it("says nothing of a lookup where the system has no extension", () => {
+    render(<Card filing={unknownOf(null, ["browser"])} />);
+    expect(screen.queryByText(/painel da extensão/)).toBeNull();
+  });
+});

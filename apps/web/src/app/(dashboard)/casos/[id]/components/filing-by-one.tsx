@@ -39,6 +39,13 @@ const time = (iso: string | null): string =>
       )
     : "";
 
+/** A moment of another day as the card says it: "29/11 às 10:32". */
+const dayAndTime = (iso: string): string => {
+  const at = new Date(iso);
+  const day = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
+  return `${day.format(at)} às ${time(iso)}`;
+};
+
 export default function FilingByOne({
   filing,
   systemName,
@@ -79,9 +86,11 @@ export default function FilingByOne({
       filing.status === "filed"
         ? sub.error === "number_from_djen"
           ? t("filing-one-filed-djen", { system: where })
-          : sub.protocol
-            ? t("filing-one-filed", { system: where, protocol: sub.protocol })
-            : t("filing-one-filed-no-protocol", { system: where })
+          : sub.error === "number_from_lookup"
+            ? t("filing-one-filed-lookup", { system: where })
+            : sub.protocol
+              ? t("filing-one-filed", { system: where, protocol: sub.protocol })
+              : t("filing-one-filed-no-protocol", { system: where })
         : sub.protocol
           ? t("filing-one-filed-unnumbered", { system: where, protocol: sub.protocol })
           : t("filing-one-filed-unnumbered-no-protocol", { system: where });
@@ -96,9 +105,27 @@ export default function FilingByOne({
         : sub.status === "failed"
           ? t("filing-one-failed", { system: where })
           : t("filing-one-unknown", { system: where });
+    // Where a lookup in the court's system by a lawyer's extension stands (0314), or that one will be made there.
+    const lookup = sub.status === "unknown" ? (byOne.lookup ?? null) : null;
+    const looks = sub.status === "unknown" && (byOne.screen?.ways ?? []).includes("extension");
+    const lookupLine =
+      lookup?.status === "working" ? (
+        <StateLine tone="waiting">{t("filing-one-lookup-working", { system: where })}</StateLine>
+      ) : lookup?.status === "not_found" ? (
+        <StateLine tone="attention">
+          {t("filing-one-lookup-not-found", { system: where, when: dayAndTime(lookup.at) })}
+        </StateLine>
+      ) : lookup?.status === "unclear" ? (
+        <StateLine tone="attention">
+          {t("filing-one-lookup-unclear", { system: where, when: dayAndTime(lookup.at) })}
+        </StateLine>
+      ) : looks ? (
+        <StateLine tone="info">{t("filing-one-lookup-ahead", { system: where })}</StateLine>
+      ) : null;
     return (
       <Box className="flex flex-col gap-2">
         <StateLine tone={sub.status === "unknown" ? "attention" : "failed"}>{words}</StateLine>
+        {lookupLine}
         {mayAct ? (
           <Box className="flex flex-wrap gap-2">
             <Button variant="outlined" size="small" disabled={busy} onClick={() => onRetry(sub.status === "unknown")}>

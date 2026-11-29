@@ -98,7 +98,46 @@ export type FilingByOne = {
     filedAt: string | null;
     requested: boolean;
   } | null;
+  /**
+   * The latest lookup of a filing that may be at the court, in the court's system by a lawyer's extension (0314): at
+   * work, not found, unclear or stopped, and when. Absent where none was made, or it could not be read.
+   */
+  lookup?: FilingLookupState | null;
 };
+
+/** Where the lookup of a filing in the court's system stands (0314), and since when. */
+export type FilingLookupState = {
+  status: "working" | "found" | "not_found" | "unclear" | "stopped";
+  at: string;
+};
+
+const LOOKUP_STATUSES = ["working", "found", "not_found", "unclear", "stopped"] as const;
+
+/** The latest lookup of each filing named (0314), by filing; a read that fails says nothing of any. */
+async function lookupsOf(supabase: SupabaseClient, submissionIds: string[]): Promise<Map<string, FilingLookupState>> {
+  if (submissionIds.length === 0) return new Map();
+  const { data, error } = await supabase
+    .from("filing_lookups")
+    .select("submission_id, status, created_at, finished_at")
+    .in("submission_id", submissionIds)
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (error || !Array.isArray(data)) return new Map();
+  const latest = new Map<string, FilingLookupState>();
+  for (const row of data as {
+    submission_id: string;
+    status: string;
+    created_at: string;
+    finished_at: string | null;
+  }[]) {
+    if (latest.has(row.submission_id) || !(LOOKUP_STATUSES as readonly string[]).includes(row.status)) continue;
+    latest.set(row.submission_id, {
+      status: row.status as FilingLookupState["status"],
+      at: row.finished_at ?? row.created_at,
+    });
+  }
+  return latest;
+}
 
 const SUBMISSION_STATUSES = [
   "owed",
@@ -412,13 +451,24 @@ export async function loadCaseFilings(
       filings.filter((filing) => filing.status === "ready").map((filing) => filing.id),
     ),
   ]);
+  // The latest lookup in the court's system of each filing that may be there (0314).
+  const lookups = await lookupsOf(
+    supabase,
+    [...byOne.values()].flatMap((one) => (one.submission?.status === "unknown" ? [one.submission.id] : [])),
+  );
   return filings.map((filing) => {
     const one = byOne.get(filing.id) ?? null;
     return {
       ...filing,
       blocker: filing.status === "filed" ? filing.blocker : (blockers.get(filing.proceedingId) ?? null),
       held: filing.status === "filed" ? null : packageHeld(holds.get(filing.id)),
-      byOne: one ? { ...one, screen: screens(filing) } : null,
+      byOne: one
+        ? {
+            ...one,
+            screen: screens(filing),
+            lookup: one.submission ? (lookups.get(one.submission.id) ?? null) : null,
+          }
+        : null,
       sheet: sheets.get(filing.id) ?? null,
     };
   });

@@ -7,7 +7,7 @@
  */
 import { chromeApi } from "./chrome";
 
-import { act, type ActOp, frameText, watchChanges } from "@/lib/court-extension/act";
+import { act, type ActOp, frameRows, frameText, watchChanges } from "@/lib/court-extension/act";
 import { captureScreen, type MappedStep, pageStep, stepOf } from "@/lib/court-extension/capture";
 
 const ext = chromeApi();
@@ -24,11 +24,14 @@ const exposed = globalThis as unknown as {
   __oneCapture?: (rows?: boolean) => unknown;
   __oneAct?: (op: ActOp) => boolean;
   __oneText?: () => string;
+  __oneRows?: () => string[];
   __oneStill?: () => { ready: string; still: number };
 };
 exposed.__oneCapture = (rows?: boolean) => captureScreen(document, place(), new Date(), { rows: rows === true });
 exposed.__oneAct = (op: ActOp) => act(document, op);
 exposed.__oneText = () => frameText(document);
+// The lines of the frame's tables, for a lookup to find the lawsuit on the court's list (version 0.5, 0314).
+exposed.__oneRows = () => frameRows(document);
 exposed.__oneStill = () => ({ ready: document.readyState, still: watched.stillFor() });
 
 let recording = false;

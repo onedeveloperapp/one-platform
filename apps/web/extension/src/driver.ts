@@ -19,6 +19,7 @@ type Exposed = {
   __oneCapture?: (rows?: boolean) => unknown;
   __oneAct?: (op: ActOp) => boolean;
   __oneText?: () => string;
+  __oneRows?: () => string[];
   __oneStill?: () => { ready: string; still: number };
 };
 
@@ -88,6 +89,20 @@ export function tabDriver(ext: ChromeApi, tabId: number, stopped: () => boolean)
         .map((entry) => (typeof entry.result === "string" ? entry.result : ""))
         .filter(Boolean)
         .join("\n");
+    },
+
+    async rows() {
+      const results = await limited(
+        ext.scripting.executeScript({
+          target: { tabId, allFrames: true },
+          func: () => (globalThis as unknown as Exposed).__oneRows?.() ?? [],
+        }),
+        CALL_MS,
+      );
+      return (results ?? [])
+        .sort((a, b) => a.frameId - b.frameId)
+        .flatMap((entry) => (Array.isArray(entry.result) ? (entry.result as unknown[]) : []))
+        .filter((row): row is string => typeof row === "string" && row.length > 0);
     },
 
     fill: (target, value) => inFrame(target, { op: "fill", selector: target.selector, index: target.index, value }),
