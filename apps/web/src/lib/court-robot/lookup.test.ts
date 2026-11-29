@@ -9,6 +9,7 @@ import {
   lookupFactsOf,
   type LookupPlan,
   type LookupPlanInput,
+  mayPressInLookup,
   NEVER_IN_LOOKUP,
   readLookupPlan,
   runLookup,
@@ -294,18 +295,57 @@ describe("a lookup in the court's system", () => {
     expect(run.outcome.kind).toBe("found");
     expect(court.clicks).not.toContain("#novo");
     expect(court.clicks).not.toContain("#rascunhos");
+  });
+
+  it("presses only the menu, the search and the list's pages: never a ciência, an answer or a nameless press", () => {
+    // one-4f's review (2026-11-29): opening an act among the PJe's "Expedientes", or its ciência, starts a deadline in
+    // the lawyer's name (Lei 11.419/2006, art. 5º, § 1º); a list of what never to press had let these through.
     for (const words of [
+      "Tomar ciência",
+      "Dar ciência",
+      "Ciência",
+      "Expedientes",
+      "Responder",
+      "Responder expediente",
+      "Visualizar ato",
+      "Reenviar",
+      "Encaminhar",
+      "Transmitir",
+      "Concluir",
+      "Gravar",
+      "Registrar",
+      "Aceitar",
+      "",
+      "   ",
       "Protocolar",
+      "Assinar documentos",
       "Novo processo",
       "Não protocolado",
-      "Assinar documentos",
       "Solicitar habilitação",
+      "Aba Partes",
+      "OK",
+      "Painel",
     ]) {
-      expect(NEVER_IN_LOOKUP.test(words)).toBe(true);
+      expect([words, mayPressInLookup(words)]).toEqual([words, false]);
     }
-    for (const words of ["Pesquisar", "Processo", "Consulta processos", "Limpar"]) {
-      expect(NEVER_IN_LOOKUP.test(words)).toBe(false);
+    for (const words of [
+      "Pesquisar",
+      "Processo",
+      "Consulta processos",
+      "Consultar processo",
+      "Consulta processual",
+      "Buscar",
+      "Filtrar",
+      "Limpar",
+      "Próxima página",
+      "»",
+      "2",
+      "Abrir menu",
+      "ícone: lupa",
+    ]) {
+      expect([words, mayPressInLookup(words)]).toEqual([words, true]);
     }
+    expect(NEVER_IN_LOOKUP.test("reenviar")).toBe(true);
   });
 
   it("asks the lawyer where the court asks the login, and goes on from there after their word", async () => {
@@ -387,5 +427,41 @@ describe("the plan of a screen of the lookup", () => {
     expect(
       readLookupPlan({ tela: { tipo: "recibo", titulo: "Recibo" }, acoes: [], pronto: true, pergunta: "" }),
     ).toBeNull();
+  });
+
+  it("chooses no list's line and ticks no box: it only types in a text field of the search", () => {
+    const form: MappedScreen[] = [
+      {
+        ...screen[0]!,
+        fields: [
+          field("select", "acoes", "Ações", { options: [{ value: "1", text: "Dar ciência" }], optionCount: 1 }),
+          field("input", "todos", "Selecionar todos", { type: "checkbox" }),
+          field("button", "buscar", "Pesquisar"),
+          field("input", "cpf", "CPF/CNPJ da parte"),
+        ],
+      },
+    ];
+    const { actions, problems } = checkLookupPlan(
+      {
+        tela: { tipo: "busca", titulo: "Consulta" },
+        acoes: [
+          { fazer: "escolher", alvo: target("acoes"), opcao: "1" },
+          { fazer: "marcar", alvo: target("todos") },
+          { fazer: "preencher", alvo: target("buscar"), fato: "consulta.cpf" },
+          { fazer: "preencher", alvo: target("cpf"), fato: "consulta.cpf" },
+          { fazer: "clicar", alvo: target("buscar") },
+        ],
+        pronto: true,
+        pergunta: "",
+      },
+      form,
+      FACTS,
+    );
+    expect(problems).toEqual([
+      { action: 0, code: "never_in_lookup" },
+      { action: 1, code: "never_in_lookup" },
+      { action: 2, code: "never_in_lookup" },
+    ]);
+    expect(actions.map((action) => action.alvo)).toEqual([target("cpf"), target("buscar")]);
   });
 });
