@@ -130,8 +130,8 @@ export async function loadFilingBatches(
     ];
   });
 
-  // The packages ready, kept by nothing, and what the person may hand ONE of them.
-  const ready = queue.filter((row) => row.status === "ready" && row.blocker === null);
+  // The packages ready, kept by nothing and not maybe at the court already, and what the person may hand ONE of them.
+  const ready = queue.filter((row) => row.status === "ready" && row.blocker === null && !row.atCourt);
   let eligible: EligibleGroup[] = [];
   let unchosen: FilingBatchesState["unchosen"] = [];
   if (ways.lawyer && ready.length > 0) {

@@ -5,10 +5,14 @@ import type { DjenCommunication } from "@flyee/courts/types";
  * database of a lawsuit's communications, and what the import's screen and the home read of the database's answers.
  */
 
-/** What the database takes of each communication of a lawsuit: who it is addressed to, and through which lawyers. */
+/**
+ * What the database takes of each communication of a lawsuit: who it is addressed to, through which lawyers, and the
+ * day it was made available (0313: a filing ONE took to the court is never a lawsuit the DJEN showed before it went).
+ */
 export type AddressedTo = {
   parties: { name: string; side: "active" | "passive" | null }[];
   lawyers: { uf: string; number: string }[];
+  day: string;
 };
 
 /** Each communication of a lawsuit as the database takes it: nothing of its text, only whom it is addressed to. */
@@ -16,6 +20,7 @@ export function addressedTo(communications: readonly DjenCommunication[]): Addre
   return communications.map((communication) => ({
     parties: communication.parties.map((party) => ({ name: party.name, side: party.side })),
     lawyers: communication.lawyers.map((lawyer) => ({ uf: lawyer.uf, number: lawyer.number })),
+    day: communication.availableOn,
   }));
 }
 
@@ -27,6 +32,8 @@ export const SKIP_REASONS = [
   "firm_on_defense",
   "no_client",
   "airline_unclear",
+  // More than one lawsuit of the firm ONE took to that court without reading its number may be it (0313).
+  "filings_unclear",
 ] as const;
 export type SkipReason = (typeof SKIP_REASONS)[number];
 
@@ -37,6 +44,7 @@ const SKIP_KEY: Record<SkipReason, string> = {
   firm_on_defense: "import-djen-skip-firm-on-defense",
   no_client: "import-djen-skip-no-client",
   airline_unclear: "import-djen-skip-airline-unclear",
+  filings_unclear: "import-djen-skip-filings-unclear",
 };
 
 /** The words of a reason; a reason this code does not know is said as the lawsuit ONE could not read. */

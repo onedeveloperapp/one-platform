@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { mayBeAtCourt } from "@/lib/cases/filing";
 import type { QueuedFiling } from "@/lib/cases/filing-facts";
 import {
   inQueueView,
@@ -26,6 +27,7 @@ const row = (patch: Partial<QueuedFiling> & { id: string }): QueuedFiling => ({
   requestedLabel: "7 nov., 10:00",
   requestedAt: "2026-11-07T13:00:00+00:00",
   blocker: null,
+  atCourt: false,
   signature: null,
   ...patch,
 });
@@ -45,6 +47,17 @@ describe("the views of the filing queue", () => {
     expect(inQueueView(rows[2], "prontos")).toBe(false);
     expect(inQueueView(rows[2], "impedidos")).toBe(true);
     expect(queueCounts(rows, all)).toEqual({ todos: 5, prontos: 2, montagem: 1, impedidos: 1, falha: 1 });
+  });
+
+  it("never counts as ready a package whose filing may already be at the court (0313)", () => {
+    const atCourt = row({ id: "f", atCourt: true });
+    expect(inQueueView(atCourt, "prontos")).toBe(false);
+    expect(inQueueView(atCourt, "impedidos")).toBe(true);
+    expect(queueCounts([...rows, atCourt], all)).toEqual({ todos: 6, prontos: 2, montagem: 1, impedidos: 2, falha: 1 });
+    expect(mayBeAtCourt("ready", "unknown")).toBe(true);
+    expect(mayBeAtCourt("ready", "filed")).toBe(false);
+    expect(mayBeAtCourt("filed", "unknown")).toBe(false);
+    expect(mayBeAtCourt("ready", null)).toBe(false);
   });
 
   it("knows its views and orders, and nothing else", () => {

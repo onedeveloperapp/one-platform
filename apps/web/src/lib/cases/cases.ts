@@ -263,6 +263,8 @@ export const EVENT_KEY: Record<string, string> = {
   draft_redone: "case-event-draft-redone",
   interview_withdrawn: "case-event-interview-withdrawn",
   filed_by_one: "case-event-filed-by-one",
+  // The number of a lawsuit ONE took to the court without reading the answer, read at the DJEN (0313).
+  filed_found_at_djen: "case-event-filed-found-at-djen",
   filing_refused: "case-event-filing-refused",
   filing_unknown: "case-event-filing-unknown",
   filing_failed: "case-event-filing-failed",

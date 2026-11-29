@@ -23,7 +23,7 @@ const communication = (overrides: Partial<DjenCommunication>): DjenCommunication
 });
 
 describe("the cases ONE opens from the DJEN (0287)", () => {
-  it("hands the database whom each communication is addressed to, and nothing of its text", () => {
+  it("hands the database whom each communication is addressed to and its day, and nothing of its text", () => {
     const handed = addressedTo([
       communication({
         parties: [
@@ -40,6 +40,7 @@ describe("the cases ONE opens from the DJEN (0287)", () => {
           { name: "COMPANHIA AEREA DE TESTE SA", side: "passive" },
         ],
         lawyers: [{ uf: "GO", number: "28701" }],
+        day: "2026-11-20",
       },
     ]);
     expect(JSON.stringify(handed)).not.toContain("Texto");
@@ -73,6 +74,7 @@ describe("the cases ONE opens from the DJEN (0287)", () => {
 
   it("says each reason in its words, and one it does not know as a lawsuit ONE could not read", () => {
     expect(skipReasonKey("firm_on_defense")).toBe("import-djen-skip-firm-on-defense");
+    expect(skipReasonKey("filings_unclear")).toBe("import-djen-skip-filings-unclear");
     expect(skipReasonKey("djen_too_many")).toBe("import-djen-skip-other");
   });
 

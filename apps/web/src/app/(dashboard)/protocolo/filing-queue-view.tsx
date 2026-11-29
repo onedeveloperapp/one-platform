@@ -1,5 +1,6 @@
 "use client";
 
+import FilingBatches from "./filing-batches";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -23,8 +24,8 @@ import NiUsers from "@/icons/nexture/ni-users";
 import { caseLabel } from "@/lib/cases/cases";
 import { PACKAGE_STATUS_KEY, QUEUE_SHOWN } from "@/lib/cases/filing";
 import type { QueuedFiling } from "@/lib/cases/filing-facts";
-import type { FilingBatchesState } from "@/lib/filing-ways/batches-read";
 import {
+  inQueueView,
   isQueueSort,
   isQueueView,
   QUEUE_SORTS,
@@ -36,10 +37,9 @@ import {
   type QueueSort,
   type QueueView,
 } from "@/lib/cases/filing-queue";
+import type { FilingBatchesState } from "@/lib/filing-ways/batches-read";
 import { type PageScope, scopeCrumbs } from "@/lib/modules/offer";
 import { countText } from "@/lib/numbers/compare";
-
-import FilingBatches from "./filing-batches";
 
 export type FilingQueueState =
   | {
@@ -344,7 +344,7 @@ export default function FilingQueueView({ state }: { state: FilingQueueState }) 
                             row.blocker ? t("filing-queue-blocked") : null,
                             // What the signature waits for is said only where a lawyer can give it, and of a
                             // package nothing keeps from being filed.
-                            row.status !== "ready" || !row.signature || row.blocker
+                            row.status !== "ready" || !row.signature || row.blocker || row.atCourt
                               ? null
                               : row.signature === "signed"
                                 ? t("filing-queue-signed")
@@ -360,15 +360,18 @@ export default function FilingQueueView({ state }: { state: FilingQueueState }) 
                             .join(" · ")}
                         </Typography>
                       </Box>
-                      {/* A package something of its case holds is never said ready: it waits for that first. */}
-                      {row.blocker && row.status !== "failed" ? (
+                      {/* A package something of its case holds, or whose filing may be at the court, is never said
+                          ready: it waits for that first. */}
+                      {row.atCourt ? (
+                        <StatusChip tone="attention" label={t("filing-status-maybe-at-court")} />
+                      ) : row.blocker && row.status !== "failed" ? (
                         <StatusChip tone="attention" label={t("filing-queue-view-impedidos")} />
                       ) : (
                         <StatusChip tone={STATUS_TONE[row.status]} label={t(PACKAGE_STATUS_KEY[row.status])} />
                       )}
                       <Button
-                        variant={row.status === "ready" && !row.blocker ? "contained" : "outlined"}
-                        color={row.status === "ready" && !row.blocker ? "primary" : "grey"}
+                        variant={inQueueView(row, "prontos") ? "contained" : "outlined"}
+                        color={inQueueView(row, "prontos") ? "primary" : "grey"}
                         size="small"
                         href={`/casos/${row.caseId}#case-filing`}
                         LinkComponent={Link}

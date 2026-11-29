@@ -24,18 +24,19 @@ export const isQueueSort = (value: unknown): value is QueueSort =>
 
 /**
  * Whether a package is in a view. Ready to file is ready with nothing keeping its lawsuit from being filed: a package
- * something blocks waits for that before anybody files it, so it is counted where it is blocked, never as ready.
+ * something blocks waits for that before anybody files it, so it is counted where it is blocked, never as ready; so
+ * does one whose filing may already be at the court, until a lawyer says what they found there (0313).
  */
 export function inQueueView(row: QueuedFiling, view: QueueView): boolean {
   switch (view) {
     case "todos":
       return true;
     case "prontos":
-      return row.status === "ready" && !row.blocker;
+      return row.status === "ready" && !row.blocker && !row.atCourt;
     case "montagem":
       return row.status === "requested";
     case "impedidos":
-      return row.status !== "failed" && Boolean(row.blocker);
+      return row.status !== "failed" && (Boolean(row.blocker) || row.atCourt);
     case "falha":
       return row.status === "failed";
   }

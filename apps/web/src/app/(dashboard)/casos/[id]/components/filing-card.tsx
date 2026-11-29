@@ -52,6 +52,7 @@ import {
   filingOutdated,
   filingProblemKey,
   filingStepsOf,
+  mayBeAtCourt,
   PACKAGE_STATUS_KEY,
   type PackageStatus,
   sizeLabel,
@@ -156,11 +157,21 @@ export default function FilingCard({
   // The package each lawsuit has now, what holds it, and whether one is ready to be filed or could not be built.
   const packages = lawsuits.map((proceeding) => {
     const filing = currentFiling(state.filings, proceeding);
-    return { proceeding, filing, hold: holdOf(state, proceeding, filing) };
+    return {
+      proceeding,
+      filing,
+      hold: holdOf(state, proceeding, filing),
+      // Its filing may already be at the court, the answer never read: never said ready to file.
+      atCourt: mayBeAtCourt(filing?.status, filing?.byOne?.submission?.status),
+    };
   });
   // Ready for the lawyer only once nothing is left on it (`holdOf`): a package ONE still signs, or whose signature
   // waits or failed, is not yet to be filed (the top of the case says what it waits for).
-  const readyToFile = packages.some(({ filing, hold }) => filing?.status === "ready" && hold === null);
+  const readyToFile = packages.some(
+    ({ filing, hold, atCourt }) => filing?.status === "ready" && hold === null && !atCourt,
+  );
+  // A lawyer looks in the court's system first: the receipt attached, or the court said to lack it.
+  const maybeAtCourt = packages.some(({ atCourt }) => atCourt);
   // A package something of the firm's holds asks the firm, with what in its lawsuit; ONE signing it asks nobody.
   const heldByFirm = packages.some(({ hold }) => hold?.firm === true);
   const notBuilt = packages.some(({ filing }) => filing?.status === "failed");
@@ -183,15 +194,17 @@ export default function FilingCard({
         lawsuits.length === 0
           ? t("filing-empty-title")
           : packages
-              .map(({ proceeding, filing, hold }) => {
+              .map(({ proceeding, filing, hold, atCourt }) => {
                 // What holds it, in its words where the court's screen asks what the case lacks.
-                const standing = hold
-                  ? hold.lacks.length > 0
-                    ? t("filing-summary-lacks", { items: lacksWords(t, hold.lacks) })
-                    : t("filing-status-held")
-                  : filing
-                    ? t(PACKAGE_STATUS_KEY[filing.status])
-                    : noPackage;
+                const standing = atCourt
+                  ? t("filing-status-maybe-at-court")
+                  : hold
+                    ? hold.lacks.length > 0
+                      ? t("filing-summary-lacks", { items: lacksWords(t, hold.lacks) })
+                      : t("filing-status-held")
+                    : filing
+                      ? t(PACKAGE_STATUS_KEY[filing.status])
+                      : noPackage;
                 return `${t(KIND_KEY[proceeding.kind])}: ${standing}`;
               })
               .join(" · ")
@@ -199,19 +212,21 @@ export default function FilingCard({
       ask={
         notBuilt
           ? { tone: "failed", label: t("filing-status-failed") }
-          : readyToFile
-            ? { tone: "firm", label: t("filing-status-ready") }
-            : heldByFirm
-              ? { tone: "firm", label: t("filing-status-held") }
-              : authorizeAhead
-                ? { tone: "firm", label: t("filing-chip-authorize") }
-                : null
+          : maybeAtCourt
+            ? { tone: "firm", label: t("filing-status-maybe-at-court") }
+            : readyToFile
+              ? { tone: "firm", label: t("filing-status-ready") }
+              : heldByFirm
+                ? { tone: "firm", label: t("filing-status-held") }
+                : authorizeAhead
+                  ? { tone: "firm", label: t("filing-chip-authorize") }
+                  : null
       }
       description={t("filing-body")}
       defaultOpen={opensOnArrival(
         state.case.status,
         "filing",
-        readyToFile || heldByFirm || notBuilt || authorizeAhead,
+        maybeAtCourt || readyToFile || heldByFirm || notBuilt || authorizeAhead,
         lawsuits.length === 0,
       )}
     >
@@ -600,8 +615,14 @@ function Lawsuit({
 
   // What holds the package now (`holdOf`, the card's head reads it too): its state says "Com impedimento".
   const hold = holdOf(state, proceeding, filing);
-  // The guide (or the steps) is for who files on the court's screen: not while ONE files it, nor once the court took it.
-  const guideShows = filing?.status === "ready" && showPackage && !oneFiles && !unnumbered;
+  // The guide (or the steps) is for who files on the court's screen: not while ONE files it, nor once the court took it
+  // or may have, until a lawyer says the court lacks it.
+  const guideShows =
+    filing?.status === "ready" &&
+    showPackage &&
+    !oneFiles &&
+    !unnumbered &&
+    !mayBeAtCourt(filing.status, filing.byOne?.submission?.status);
   // The petition ONE approved alone, to read before filing: its PDF, or the PDF the backend made of it.
   const petitionDocument = filing
     ? (state.documents.find((document) => document.id === filing.petitionDocumentId) ?? null)
@@ -638,9 +659,10 @@ function Lawsuit({
       {t("filing-build-again")}
     </Button>
   ) : undefined;
-  // One state on the head: a ready package something holds is never said ready.
-  const chip: { tone: StatusTone; label: string } | null =
-    status === "ready" && hold
+  // One state on the head: a ready package something holds, or whose filing may be at the court, is never said ready.
+  const chip: { tone: StatusTone; label: string } | null = mayBeAtCourt(status, filing?.byOne?.submission?.status)
+    ? { tone: "attention", label: t("filing-status-maybe-at-court") }
+    : status === "ready" && hold
       ? { tone: "attention", label: t("filing-status-held") }
       : status
         ? { tone: STATUS_TONE[status], label: t(PACKAGE_STATUS_KEY[status]) }

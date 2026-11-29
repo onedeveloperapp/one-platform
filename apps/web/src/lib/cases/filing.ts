@@ -22,6 +22,15 @@ export const PACKAGE_STATUS_KEY: Record<PackageStatus, string> = {
   cancelled: "filing-status-cancelled",
 };
 
+/**
+ * A ready package whose filing may already be at the court: it went, by ONE or by its lawyer's press in a batch, and
+ * nobody read the court's answer (`unknown`, 0101 and 0312). It is never said ready to file, on the case nor in the
+ * queue, until a lawyer attaches the receipt or says the court lacks it (2026-11-29: the test case 19, at the PJe of
+ * TJRJ, said "Pronto para protocolar").
+ */
+export const mayBeAtCourt = (packageStatus: string | null | undefined, submissionStatus: string | null | undefined) =>
+  packageStatus === "ready" && submissionStatus === "unknown";
+
 /** Why a document cannot go as it is, or why the package could not be built. */
 export const FILING_PROBLEM_KEY: Record<string, string> = {
   not_a_pdf: "filing-problem-not-a-pdf",

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { momentLabel } from "@/lib/ai/approvals";
-import { isPackageStatus, type PackageStatus, QUEUE_SHOWN } from "@/lib/cases/filing";
+import { isPackageStatus, mayBeAtCourt, type PackageStatus, QUEUE_SHOWN } from "@/lib/cases/filing";
 import { type FilingSheetData, filingSheetOf } from "@/lib/cases/filing-sheet";
 import { isWay, type ScreenFilingFacts, type Way } from "@/lib/filing-ways/ways";
 import { pscAvailable } from "@/lib/psc/provider";
@@ -547,6 +547,11 @@ export type QueuedFiling = {
    * lawsuit, or a contact the court's screen asks and the case lacks. It waits for that before it is filed.
    */
   blocker: string | null;
+  /**
+   * Its filing may already be at the court, the court's answer never read (`mayBeAtCourt`): a lawyer looks there
+   * before anything goes again, so it is never said ready to file.
+   */
+  atCourt: boolean;
   /** Where the court's system takes the files signed: how ONE's signature of them stands. */
   signature: FilingSignature["status"] | null;
 };
@@ -561,6 +566,7 @@ type QueueRow = {
   requested_at: string;
   signature_status: string | null;
   filing_package_items: Embedded<{ id: string }>;
+  filing_submissions: Embedded<{ status: string }>;
   proceedings: Embedded<{ kind: string; comarca: string | null }>;
   cases: Embedded<{
     seq: number;
@@ -579,7 +585,7 @@ export async function loadFilingQueue(
   let query = supabase
     .from("filing_packages")
     .select(
-      "id, case_id, proceeding_id, court, system, status, requested_at, signature_status, filing_package_items(id), proceedings(kind, comarca), cases!inner(seq, module, case_parties(role, guardian_id, people(full_name)))",
+      "id, case_id, proceeding_id, court, system, status, requested_at, signature_status, filing_package_items(id), filing_submissions(status), proceedings(kind, comarca), cases!inner(seq, module, case_parties(role, guardian_id, people(full_name)))",
     )
     .eq("org_id", firmId)
     .in("status", ["requested", "ready", "failed"]);
@@ -618,6 +624,7 @@ export async function loadFilingQueue(
         requestedLabel: momentLabel(row.requested_at, timeZone),
         requestedAt: row.requested_at,
         blocker: holds.get(row.id) ?? null,
+        atCourt: mayBeAtCourt(row.status, many(row.filing_submissions)[0]?.status),
         signature: (SIGNATURE_STATUSES as readonly string[]).includes(row.signature_status ?? "")
           ? (row.signature_status as FilingSignature["status"])
           : null,

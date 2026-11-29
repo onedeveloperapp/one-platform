@@ -73,16 +73,19 @@ export default function FilingByOne({
     byOne.channel === "test_court" || sub?.channel === "test_court" ? t("filing-one-test-court") : systemName;
 
   if (sub?.status === "filed") {
-    return (
-      <StateLine tone="done">
-        {[
-          filing.status === "filed"
-            ? t("filing-one-filed", { system: where, protocol: sub.protocol ?? "" })
-            : t("filing-one-filed-unnumbered", { system: where, protocol: sub.protocol ?? "" }),
-          t("filing-one-may-err", { system: where }),
-        ].join(" ")}
-      </StateLine>
-    );
+    // The number read at the DJEN, of a filing whose answer ONE never read (0313); a protocol the court gave, when it
+    // gave one, never an empty one.
+    const said =
+      filing.status === "filed"
+        ? sub.error === "number_from_djen"
+          ? t("filing-one-filed-djen", { system: where })
+          : sub.protocol
+            ? t("filing-one-filed", { system: where, protocol: sub.protocol })
+            : t("filing-one-filed-no-protocol", { system: where })
+        : sub.protocol
+          ? t("filing-one-filed-unnumbered", { system: where, protocol: sub.protocol })
+          : t("filing-one-filed-unnumbered-no-protocol", { system: where });
+    return <StateLine tone="done">{[said, t("filing-one-may-err", { system: where })].join(" ")}</StateLine>;
   }
   if (filing.status !== "ready") return null;
 
