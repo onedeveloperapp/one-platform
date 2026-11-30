@@ -138,10 +138,10 @@ export default function FilingByOne({
           <StateLine tone="attention">{t("filing-one-lookup-install", { system: where })}</StateLine>
         ) : byOne.extension === "outdated" ? (
           <StateLine tone="attention">{t("filing-one-lookup-update", { system: where })}</StateLine>
+        ) : byOne.extension === "ready" ? (
+          <StateLine tone="info">{t("filing-one-lookup-mine", { system: where })}</StateLine>
         ) : (
-          <StateLine tone="info">
-            {t(byOne.extension === "ready" ? "filing-one-lookup-mine" : "filing-one-lookup-ahead", { system: where })}
-          </StateLine>
+          <StateLine tone="info">{t("filing-one-lookup-ahead", { system: where })}</StateLine>
         )
       ) : null;
     return (
