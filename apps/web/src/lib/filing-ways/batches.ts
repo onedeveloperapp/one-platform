@@ -193,3 +193,20 @@ export function stopReason(why: string): string {
 /** A stop the lawyer puts right in their court login or their way to file, on "Atuação profissional". */
 export const stopFixedInWays = (why: string): boolean =>
   ["court_login_refused", "court_login_blocked", "no_court_login", "court_captcha"].includes(why);
+
+/** The refusals of a batch's writes the screens have words for (`filing-batches-error-*`); any other is said plainly. */
+const BATCH_ERRORS = new Set([
+  "second_factor_required",
+  "not_allowed_in_support_session",
+  "way_not_automated",
+  "no_court_login",
+  "nothing_to_file",
+  "not_asked",
+  "not_confirming",
+  "invalid_code",
+  "vault_not_configured",
+]);
+
+/** The words of a batch's refusal, on /protocolo and on the case's card alike. */
+export const batchErrorKey = (code: string): string =>
+  BATCH_ERRORS.has(code) ? `filing-batches-error-${code}` : "filing-batches-error";

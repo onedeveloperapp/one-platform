@@ -1,17 +1,22 @@
 "use client";
 
 import type { CaseFiling } from "../case-types";
+import { useCaseAction } from "./case-action";
 import { onScreen } from "./filing-by-one-rules";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
-import { Box, Button } from "@mui/material";
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField } from "@mui/material";
 
+import FilingApproveDialog from "@/components/firm/filing-approve-dialog";
 import FilingChoiceDialog from "@/components/firm/filing-choice-dialog";
 import StateLine from "@/components/product/state-line";
 import { caseErrorKey } from "@/lib/cases/cases";
+import type { FilingBatchState } from "@/lib/cases/filing-facts";
+import { confirmFilingSubmission, giveBatchCode, openBatchSummary } from "@/lib/filing-ways/actions";
+import { batchErrorKey, batchTurn } from "@/lib/filing-ways/batches";
 import { type ScreenFilingFacts, screenStanding, waysOffered } from "@/lib/filing-ways/ways";
 
 /**
@@ -30,6 +35,14 @@ import { type ScreenFilingFacts, screenStanding, waysOffered } from "@/lib/filin
  * choosing theirs at that system (both in place, `FilingChoiceDialog`), or
  * a lawyer handing it to ONE in a batch. Nothing is shown where ONE does not
  * file the package: the lawyer's own way stays as it was.
+ *
+ * What the lawyer does for ONE's filing on a court's screen is done here, on
+ * the case, never on another page (the audit of /protocolo, 2026-11-30, where
+ * "Ver em Protocolo" sent the lawyer away for each of them): approving the
+ * batch of this action (`FilingApproveDialog`), typing the code the court
+ * asked, and confirming ONE's first filing in a system at the court's summary
+ * (`BatchTurnLine`). Only a batch held for another case's filing leads to
+ * /protocolo, where that one is.
  */
 
 const time = (iso: string | null): string =>
@@ -151,20 +164,42 @@ export default function FilingByOne({
     return null;
   }
 
-  // A lawyer's batch on the court's screen: where the batch is followed, and where the lawyer gives their word.
+  // A lawyer's batch on the court's screen: whose turn it is there, answered here (0316). Where the batch could not be
+  // read, the line says where the filing stands and where its batch is followed.
   const toBatches = (
     <Button variant="outlined" color="grey" size="small" href="/protocolo" LinkComponent={Link}>
       {t("filing-one-see-protocol")}
     </Button>
   );
-  if (sub && onScreen(sub.channel) && (sub.status === "owed" || sub.status === "confirming")) {
-    return (
-      <StateLine tone={sub.status === "confirming" ? "attention" : "waiting"} action={toBatches}>
-        {sub.status === "confirming"
-          ? t("filing-one-screen-confirming", { system: where })
-          : t("filing-one-screen-owed", { system: where })}
-      </StateLine>
-    );
+  if (
+    sub &&
+    onScreen(sub.channel) &&
+    (sub.status === "owed" || sub.status === "claimed" || sub.status === "confirming")
+  ) {
+    if (byOne.batch) {
+      return (
+        <BatchTurnLine
+          proceedingId={filing.proceedingId}
+          submission={{ id: sub.id, status: sub.status }}
+          batch={byOne.batch}
+          system={where}
+          viewerId={byOne.screen?.viewerId ?? null}
+          mayAct={mayAct}
+          busy={busy}
+          nameOf={nameOf}
+          toBatches={toBatches}
+        />
+      );
+    }
+    if (sub.status === "owed" || sub.status === "confirming") {
+      return (
+        <StateLine tone={sub.status === "confirming" ? "attention" : "waiting"} action={toBatches}>
+          {sub.status === "confirming"
+            ? t("filing-one-screen-confirming", { system: where })
+            : t("filing-one-screen-owed", { system: where })}
+        </StateLine>
+      );
+    }
   }
 
   if (sub && (sub.status === "owed" || sub.status === "claimed" || sub.status === "sending")) {
@@ -184,12 +219,12 @@ export default function FilingByOne({
     return (
       <ScreenLine
         screen={byOne.screen}
+        packageId={filing.id}
         signs={filing.signature.viewerSigns}
         mayAct={mayAct}
         mayDecide={mayDecide}
         busy={busy}
         nameOf={nameOf}
-        toBatches={toBatches}
         onChanged={onChanged}
       />
     );
@@ -229,33 +264,36 @@ export default function FilingByOne({
 /**
  * Whose turn it is for ONE to file a package on its court's screen (the owner's test of 2026-11-23, where the card
  * showed only the steps by hand): the choice that is missing, made in place by whom it belongs to (the firm's way by
- * who decides for the firm, a lawyer's at that system by the lawyer), or the batch a lawyer of the lawsuit approves
- * on /protocolo; a colleague reads whose it is. A lawyer who chose may change their way here before anything goes
+ * who decides for the firm, a lawyer's at that system by the lawyer), or the batch a lawyer of the lawsuit approves,
+ * here, for this action (0316: it was "Ver em Protocolo"); a colleague reads whose it is. A lawyer who chose may change their way here before anything goes
  * (the owner, 2026-11-24, "Trocar a forma"): beside the batch to approve, or, filing by hand where ONE could file it,
  * on a line that says so. Filed by hand as the firm chose: nothing.
  */
 function ScreenLine({
   screen,
+  packageId,
   signs,
   mayAct,
   mayDecide,
   busy,
   nameOf,
-  toBatches,
   onChanged,
 }: {
   screen: ScreenFilingFacts;
+  /** The package this action goes in, which the lawyer hands ONE here. */
+  packageId: string;
   /** The person reading signs the lawsuit. */
   signs: boolean;
   mayAct: boolean;
   mayDecide: boolean;
   busy: boolean;
   nameOf: (id: string) => string;
-  toBatches: React.ReactNode;
   onChanged: () => void;
 }) {
   const t = useTranslations("product");
   const standing = screenStanding(screen);
+  // The batch of this action, approved here with the second factor (0316).
+  const [approving, setApproving] = useState(false);
   // The bell's ask of the lawyer's access (0304) brings their choice in front (`?acesso=<system>`), to a lawyer whose
   // choice it is: when the case opens with it, and when it arrives while the case is open (the bell's notice clicked
   // on this very case): a page is never mounted again for a new query, so the ask is followed, not read once.
@@ -343,22 +381,196 @@ function ScreenLine({
       <StateLine tone="info">{t("filing-one-screen-choose", { system, who: who(standing.lawyers) })}</StateLine>
     );
   }
-  return mayAct && mine(standing.lawyers) ? (
+  // The way the lawyer files there, which the batch goes by: what the database files by (0264).
+  const approveWay =
+    (viewerWay === "browser" || viewerWay === "extension") && offered.includes(viewerWay) ? viewerWay : null;
+  return mayAct && mine(standing.lawyers) && approveWay ? (
     <>
       <StateLine
         tone="attention"
         action={
           <Box className="flex flex-wrap items-center gap-1">
             {changeButton}
-            {toBatches}
+            <Button variant="contained" size="small" disabled={busy} onClick={() => setApproving(true)}>
+              {t("filing-one-screen-approve")}
+            </Button>
           </Box>
         }
       >
         {t("filing-one-screen-batch-mine", { system })}
       </StateLine>
       {dialog}
+      {approving ? (
+        <FilingApproveDialog
+          systemKey={screen.key}
+          systemName={system}
+          way={approveWay}
+          packages={[{ id: packageId, label: "" }]}
+          onClose={() => setApproving(false)}
+          onApproved={onChanged}
+        />
+      ) : null}
     </>
   ) : (
     <StateLine tone="info">{t("filing-one-screen-batch", { system, who: who(standing.lawyers) })}</StateLine>
+  );
+}
+
+/**
+ * Whose turn the batch of this action is on the court's screen (0264), said on the case and answered here (the audit of
+ * /protocolo, 2026-11-30): the code the court asked, typed by the batch's lawyer; ONE's first filing in a system held
+ * at the court's summary, looked at and confirmed by them; their extension awaited; or ONE at work. A colleague reads
+ * whose turn it is. Each write goes through the case's one action at a time (`useCaseAction`): its button says "Feito"
+ * once written, and the card says what came of it.
+ */
+function BatchTurnLine({
+  proceedingId,
+  submission,
+  batch,
+  system,
+  viewerId,
+  mayAct,
+  busy,
+  nameOf,
+  toBatches,
+}: {
+  proceedingId: string;
+  submission: { id: string; status: "owed" | "claimed" | "confirming" };
+  batch: FilingBatchState;
+  system: string;
+  viewerId: string | null;
+  mayAct: boolean;
+  busy: boolean;
+  nameOf: (id: string) => string;
+  /** Where the batch is followed: for a batch held at another case's filing, the place that one is confirmed. */
+  toBatches: React.ReactNode;
+}) {
+  const t = useTranslations("product");
+  const action = useCaseAction("filing");
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [screen, setScreen] = useState<string | null>(null);
+  // Only the batch's own lawyer, writing, answers it: anybody else reads whose turn it is.
+  const turn = batchTurn(batch, mayAct && viewerId ? viewerId : "");
+  const person = (batch.personId ? nameOf(batch.personId) : "") || t("filing-one-screen-someone");
+  const kindKey = batch.codeKind === "email" ? "filing-batches-code-email" : "filing-batches-code-app";
+  const kind = t(kindKey);
+  const keyOf = (what: "code" | "confirm") => `${proceedingId}:batch-${what}`;
+  const words = {
+    code: {
+      doing: t("case-action-filing-code-doing"),
+      done: t("case-action-filing-code-done"),
+      failed: t("case-action-filing-failed"),
+    },
+    confirm: {
+      doing: t("case-action-filing-confirm-doing"),
+      done: t("case-action-filing-confirm-done"),
+      failed: t("case-action-filing-failed"),
+    },
+  };
+
+  const answer = (what: "code" | "confirm") => {
+    setError(null);
+    void action.run(keyOf(what), words[what], async () => {
+      try {
+        const done =
+          what === "code" ? await giveBatchCode(batch.id, code) : await confirmFilingSubmission(submission.id);
+        if (!done.ok) {
+          setError(t(batchErrorKey(done.code)));
+          return false;
+        }
+        if (what === "code") setCode("");
+        return true;
+      } catch {
+        setError(t("filing-batches-error"));
+        return false;
+      }
+    });
+  };
+
+  async function showScreen() {
+    const link = await openBatchSummary(submission.id).catch(() => null);
+    if (link?.ok && link.value) setScreen(link.value);
+    else setError(t("filing-batches-error-no_screen"));
+  }
+
+  const problem = error ? (
+    <Alert severity="error" className="neutral bg-background-paper/60!" onClose={() => setError(null)}>
+      {error}
+    </Alert>
+  ) : null;
+
+  if (turn === "code_mine") {
+    return (
+      <Box className="flex flex-col gap-2">
+        <StateLine tone="attention">{t("filing-batches-turn-code-mine", { system, kind })}</StateLine>
+        <Box className="flex flex-row flex-wrap items-end gap-3">
+          <TextField
+            variant="standard"
+            label={t("filing-batches-code-label")}
+            value={code}
+            onChange={(event) => setCode(event.target.value.replace(/\s+/g, "").slice(0, 12))}
+            slotProps={{ htmlInput: { inputMode: "numeric", autoComplete: "one-time-code" } }}
+            disabled={busy}
+          />
+          <Button variant="contained" size="small" onClick={() => answer("code")} disabled={busy || code.length < 4}>
+            {action.label(keyOf("code"), t("case-action-filing-code-button-doing"), t("filing-batches-code-send"))}
+          </Button>
+        </Box>
+        {problem}
+      </Box>
+    );
+  }
+  if (turn === "confirm_mine" && submission.status === "confirming") {
+    return (
+      <Box className="flex flex-col gap-2">
+        <StateLine tone="attention">{t("filing-batches-turn-confirm-mine", { system })}</StateLine>
+        <Box className="flex flex-row flex-wrap items-center gap-2">
+          {batch.summaryFileId ? (
+            <Button variant="outlined" color="grey" size="small" onClick={() => void showScreen()}>
+              {t("filing-batches-see-screen")}
+            </Button>
+          ) : null}
+          <Button variant="contained" size="small" onClick={() => answer("confirm")} disabled={busy}>
+            {action.label(keyOf("confirm"), t("case-action-filing-confirm-button-doing"), t("filing-batches-confirm"))}
+          </Button>
+        </Box>
+        {problem}
+        <Dialog open={screen !== null} onClose={() => setScreen(null)} maxWidth="lg" fullWidth>
+          <DialogTitle>{t("filing-batches-screen-title", { system })}</DialogTitle>
+          <DialogContent>
+            {screen ? <img src={screen} alt={t("filing-batches-screen-alt", { system })} className="w-full" /> : null}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setScreen(null)}>{t("filing-ways-term-close")}</Button>
+          </DialogActions>
+        </Dialog>
+      </Box>
+    );
+  }
+  if (turn === "confirm_mine") {
+    // The batch stopped at another case's filing: that one is confirmed where it is, and this one goes after it.
+    return (
+      <StateLine tone="waiting" action={toBatches}>
+        {t("filing-one-batch-held-elsewhere-mine", { system })}
+      </StateLine>
+    );
+  }
+  if (turn === "code_theirs") {
+    return <StateLine tone="waiting">{t("filing-batches-turn-code-theirs", { system, person })}</StateLine>;
+  }
+  if (turn === "confirm_theirs") {
+    return <StateLine tone="waiting">{t("filing-batches-turn-confirm-theirs", { system, person })}</StateLine>;
+  }
+  if (turn === "extension_mine") {
+    return <StateLine tone="attention">{t("filing-batches-turn-extension-mine", { system })}</StateLine>;
+  }
+  if (turn === "extension_theirs") {
+    return <StateLine tone="waiting">{t("filing-batches-turn-extension-theirs", { system, person })}</StateLine>;
+  }
+  return (
+    <StateLine tone="waiting">
+      {submission.status === "claimed" ? t("filing-one-sending", { system }) : t("filing-one-screen-owed", { system })}
+    </StateLine>
   );
 }

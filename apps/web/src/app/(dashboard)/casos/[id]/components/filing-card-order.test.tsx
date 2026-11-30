@@ -233,7 +233,7 @@ describe("the card Protocolo, in the order of the owner's canvas (2026-11-24)", 
 
   it("never hands ONE's batch a package the court's screen cannot take yet (0288)", { timeout: 60_000 }, () => {
     const viewer = "u0000000-0000-4000-8000-000000000001";
-    // Ana files on the eproc by ONE's browser: a package nothing holds waits for her batch on /protocolo.
+    // Ana files on the eproc by ONE's browser: a package nothing holds waits for her to approve it, on the card (0316).
     const byOne = (blocker: string) => ({
       byOne: {
         channel: null,
@@ -251,11 +251,14 @@ describe("the card Protocolo, in the order of the owner's canvas (2026-11-24)", 
       },
     });
     draw(stateOf("marina@exemplo.com.br", false, byOne("no_channel")));
-    expect(screen.getByText(/num lote que você aprova em Protocolo/)).toBeTruthy();
+    expect(screen.getByText(/quando você aprovar/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Protocolar" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Ver em Protocolo" })).toBeNull();
     cleanup();
     // The e-mail the eproc asks is missing: what holds it is said, and no batch is offered for it.
     draw(stateOf(null, false, { ...byOne("contact_missing"), held: "contact_missing" }));
-    expect(screen.queryByText(/num lote que você aprova em Protocolo/)).toBeNull();
+    expect(screen.queryByText(/quando você aprovar/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Protocolar" })).toBeNull();
     expect(screen.queryByText(/falta a liberação do tribunal/)).toBeNull();
     expect(screen.getByText(/Falta no caso o e-mail de Marina Alves Pereira/)).toBeTruthy();
   });

@@ -2,42 +2,30 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useCallback, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   Alert,
   Box,
   Button,
-  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
   TextField,
   Typography,
 } from "@mui/material";
 
+import FilingApproveDialog from "@/components/firm/filing-approve-dialog";
 import FilingChoiceDialog from "@/components/firm/filing-choice-dialog";
 import CollapsibleCard from "@/components/product/collapsible-card";
 import ConfirmActionDialog from "@/components/product/confirm-action-dialog";
-import OutcomeDialog, { type OutcomeLine } from "@/components/product/outcome-dialog";
-import SecondFactorPrompt from "@/components/product/second-factor-prompt";
 import StateLine from "@/components/product/state-line";
-import { useLiveRead } from "@/components/product/use-live-read";
-import NiCheck from "@/icons/nexture/ni-check";
-import NiClock from "@/icons/nexture/ni-clock";
-import NiExclamationSquare from "@/icons/nexture/ni-exclamation-square";
 import { caseLabel } from "@/lib/cases/cases";
-import {
-  approveFilingBatch,
-  confirmFilingSubmission,
-  giveBatchCode,
-  openBatchSummary,
-  stopFilingBatch,
-} from "@/lib/filing-ways/actions";
+import { confirmFilingSubmission, giveBatchCode, openBatchSummary, stopFilingBatch } from "@/lib/filing-ways/actions";
 import {
   batchCounts,
+  batchErrorKey,
   type BatchTurn,
   batchTurn,
   type BatchView,
@@ -48,15 +36,9 @@ import {
   stopReason,
 } from "@/lib/filing-ways/batches";
 import type { FilingBatchesState } from "@/lib/filing-ways/batches-read";
-import { readBatchesPulse } from "@/lib/filing-ways/pulse-read";
 
 const WAY_KEY = { browser: "filing-batches-way-browser", extension: "filing-batches-way-extension" } as const;
 const CODE_KIND_KEY = { app: "filing-batches-code-app", email: "filing-batches-code-email" } as const;
-const DONE_KEY = { browser: "filing-batches-done-browser", extension: "filing-batches-done-extension" } as const;
-const APPROVE_KEY = {
-  browser: "filing-batches-approve-browser",
-  extension: "filing-batches-approve-extension",
-} as const;
 
 /** Each turn of a batch: the words of its line and its tone. */
 const TURN: Record<BatchTurn, { key: string; tone: "done" | "waiting" | "attention" }> = {
@@ -70,41 +52,49 @@ const TURN: Record<BatchTurn, { key: string; tone: "done" | "waiting" | "attenti
   one_files: { key: "filing-batches-turn-one-files", tone: "waiting" },
 };
 
-const ERROR_KEYS = new Set([
-  "second_factor_required",
-  "not_allowed_in_support_session",
-  "way_not_automated",
-  "no_court_login",
-  "nothing_to_file",
-  "not_asked",
-  "not_confirming",
-  "invalid_code",
-  "vault_not_configured",
-]);
-const errorKey = (code: string): string =>
-  ERROR_KEYS.has(code) ? `filing-batches-error-${code}` : "filing-batches-error";
+/** How long a line that says what the person just did stays in place: the screen shows what came of it by then. */
+const SAID_MS = 60_000;
+
+/** A moment as the line says it: "14:32". */
+const clock = (at: number) =>
+  new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }).format(
+    new Date(at),
+  );
+
+/** A line of what the person just did, kept a minute: the write answered, and the screen brings itself up to it. */
+function useSaid(): [string | null, (text: string) => void] {
+  const [said, setSaid] = useState<string | null>(null);
+  useEffect(() => {
+    if (!said) return;
+    const timer = window.setTimeout(() => setSaid(null), SAID_MS);
+    return () => window.clearTimeout(timer);
+  }, [said]);
+  return [said, setSaid];
+}
 
 /**
  * What ONE files on the courts' screens, on /protocolo (the owner, 2026-11-20; migration 0264): the batches in course,
  * each saying whose turn it is (the court's code and the confirmation of ONE's first filing in a system are asked here
  * of the batch's lawyer), and, for a lawyer, the packages ready that they may hand ONE, by system, approved in one act
- * with the second factor. It follows the database while it is open, so a code the court asks shows by itself.
+ * with the second factor. The page follows the database while it is open (`filing_pulse`, 0316), so a code the court
+ * asks, and each filing of a batch as it goes, show by themselves; what the person does here is said in place the
+ * moment it is written, and `onActed` has the page ask its pulse often for a while.
  */
-export default function FilingBatches({ state, firmId }: { state: FilingBatchesState; firmId: string }) {
+export default function FilingBatches({ state, onActed }: { state: FilingBatchesState; onActed: () => void }) {
   const t = useTranslations("product");
   const router = useRouter();
   const [approving, setApproving] = useState<EligibleGroup | null>(null);
   // The system whose way the lawyer chooses or changes here, in place (the owner, 2026-11-24).
   const [choosing, setChoosing] = useState<string | null>(null);
-
-  useLiveRead({
-    stamp: state.pulse,
-    read: useCallback(() => readBatchesPulse(firmId), [firmId]),
-    busy: state.batches.length > 0,
-    onChange: () => router.refresh(),
-  });
+  // A batch stopped here leaves its line: what came of it is said at the top of the card.
+  const [said, say] = useSaid();
+  const changed = () => {
+    onActed();
+    router.refresh();
+  };
 
   if (
+    !said &&
     state.batches.length === 0 &&
     state.stopped.length === 0 &&
     state.eligible.length === 0 &&
@@ -121,6 +111,11 @@ export default function FilingBatches({ state, firmId }: { state: FilingBatchesS
       defaultOpen
       bodyClassName="gap-5"
     >
+      {said ? (
+        <Box role="status">
+          <StateLine tone="done">{said}</StateLine>
+        </Box>
+      ) : null}
       {state.eligible.map((group) => (
         <StateLine
           key={group.system.key}
@@ -156,7 +151,13 @@ export default function FilingBatches({ state, firmId }: { state: FilingBatchesS
       ))}
 
       {state.batches.map((batch) => (
-        <BatchLine key={batch.id} batch={batch} viewerId={state.viewerId} onChanged={() => router.refresh()} />
+        <BatchLine
+          key={batch.id}
+          batch={batch}
+          viewerId={state.viewerId}
+          onChanged={changed}
+          onStopped={() => say(t("filing-batches-stopped-now", { system: batch.systemName, time: clock(Date.now()) }))}
+        />
       ))}
 
       {/* Why ONE's browser or a lawyer's extension stopped a batch lately; what never went is back above to approve. */}
@@ -165,15 +166,20 @@ export default function FilingBatches({ state, firmId }: { state: FilingBatchesS
       ))}
 
       {approving ? (
-        <ApproveDialog group={approving} onClose={() => setApproving(null)} onApproved={() => router.refresh()} />
+        <FilingApproveDialog
+          systemKey={approving.system.key}
+          systemName={approving.system.name}
+          way={approving.way}
+          packages={approving.packages.map((item) => ({
+            id: item.id,
+            label: [item.caseSeq !== null ? caseLabel(item.caseSeq) : null, item.client].filter(Boolean).join(" · "),
+          }))}
+          onClose={() => setApproving(null)}
+          onApproved={changed}
+        />
       ) : null}
       {choosing ? (
-        <FilingChoiceDialog
-          systemKey={choosing}
-          signs
-          onClose={() => setChoosing(null)}
-          onSaved={() => router.refresh()}
-        />
+        <FilingChoiceDialog systemKey={choosing} signs onClose={() => setChoosing(null)} onSaved={changed} />
       ) : null}
     </CollapsibleCard>
   );
@@ -197,8 +203,21 @@ function StoppedLine({ batch, mine }: { batch: StoppedBatch; mine: boolean }) {
   );
 }
 
-function BatchLine({ batch, viewerId, onChanged }: { batch: BatchView; viewerId: string; onChanged: () => void }) {
+function BatchLine({
+  batch,
+  viewerId,
+  onChanged,
+  onStopped,
+}: {
+  batch: BatchView;
+  viewerId: string;
+  onChanged: () => void;
+  /** The batch was stopped here: the card says it, since this line leaves with it. */
+  onStopped: () => void;
+}) {
   const t = useTranslations("product");
+  // What the person just gave here, said at once: the turn the screen reads next says the rest.
+  const [said, say] = useSaid();
   const turn = batchTurn(batch, viewerId);
   const counts = batchCounts(batch);
   const held = heldSubmission(batch);
@@ -223,8 +242,11 @@ function BatchLine({ batch, viewerId, onChanged }: { batch: BatchView; viewerId:
     try {
       const given = await giveBatchCode(batch.id, code);
       setCode("");
-      if (!given.ok) return setError(t(errorKey(given.code)));
+      if (!given.ok) return setError(t(batchErrorKey(given.code)));
+      say(t("filing-batches-code-sent", { system: batch.systemName, time: clock(Date.now()) }));
       onChanged();
+    } catch {
+      setError(t("filing-batches-error"));
     } finally {
       setBusy(false);
     }
@@ -236,8 +258,11 @@ function BatchLine({ batch, viewerId, onChanged }: { batch: BatchView; viewerId:
     setBusy(true);
     try {
       const confirmed = await confirmFilingSubmission(held.id);
-      if (!confirmed.ok) return setError(t(errorKey(confirmed.code)));
+      if (!confirmed.ok) return setError(t(batchErrorKey(confirmed.code)));
+      say(t("filing-batches-confirmed", { system: batch.systemName, time: clock(Date.now()) }));
       onChanged();
+    } catch {
+      setError(t("filing-batches-error"));
     } finally {
       setBusy(false);
     }
@@ -254,6 +279,12 @@ function BatchLine({ batch, viewerId, onChanged }: { batch: BatchView; viewerId:
     <Box className="border-grey-100 flex flex-col gap-2 rounded-lg border p-4">
       <Typography variant="subtitle2">{head}</Typography>
 
+      {said ? (
+        <Box role="status">
+          <StateLine tone="done">{said}</StateLine>
+        </Box>
+      ) : null}
+
       <StateLine tone={words.tone}>
         {t(words.key, {
           system: batch.systemName,
@@ -264,7 +295,7 @@ function BatchLine({ batch, viewerId, onChanged }: { batch: BatchView; viewerId:
         })}
       </StateLine>
 
-      {turn === "code_mine" ? (
+      {turn === "code_mine" && !said ? (
         <Box className="flex flex-row flex-wrap items-end gap-3">
           <TextField
             variant="standard"
@@ -280,7 +311,7 @@ function BatchLine({ batch, viewerId, onChanged }: { batch: BatchView; viewerId:
         </Box>
       ) : null}
 
-      {turn === "confirm_mine" ? (
+      {turn === "confirm_mine" && !said ? (
         <Box className="flex flex-row flex-wrap items-center gap-2">
           {held?.summaryFileId ? (
             <Button variant="text" onClick={() => void showScreen()} disabled={busy}>
@@ -319,10 +350,13 @@ function BatchLine({ batch, viewerId, onChanged }: { batch: BatchView; viewerId:
           title={t("filing-batches-stop-title", { system: batch.systemName })}
           consequences={[t("filing-batches-stop-consequence-1"), t("filing-batches-stop-consequence-2")]}
           confirmLabel={t("filing-batches-stop")}
+          // The stop records its own audit event (`stop_filing_batch`): a reason asked here was thrown away.
+          requireReason={false}
           tone="warning"
           onConfirm={async () => {
             const stopped = await stopFilingBatch(batch.id);
-            if (!stopped.ok) return t(errorKey(stopped.code));
+            if (!stopped.ok) return t(batchErrorKey(stopped.code));
+            onStopped();
             onChanged();
             return null;
           }}
@@ -342,126 +376,5 @@ function BatchLine({ batch, viewerId, onChanged }: { batch: BatchView; viewerId:
         </DialogActions>
       </Dialog>
     </Box>
-  );
-}
-
-function ApproveDialog({
-  group,
-  onClose,
-  onApproved,
-}: {
-  group: EligibleGroup;
-  onClose: () => void;
-  onApproved: () => void;
-}) {
-  const t = useTranslations("product");
-  const [chosen, setChosen] = useState<Set<string>>(() => new Set(group.packages.map((item) => item.id)));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [factor, setFactor] = useState(false);
-  const [outcome, setOutcome] = useState<{ count: number; learning: boolean } | null>(null);
-
-  async function approve() {
-    setError(null);
-    setBusy(true);
-    try {
-      const approved = await approveFilingBatch(group.system.key, [...chosen]);
-      if (!approved.ok) {
-        if (approved.code === "second_factor_required") return setFactor(true);
-        return setError(t(errorKey(approved.code)));
-      }
-      setOutcome({ count: chosen.size - (approved.skipped?.length ?? 0), learning: approved.learning === true });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (outcome) {
-    const lines: OutcomeLine[] = [
-      {
-        key: "files",
-        icon: <NiClock size="medium" />,
-        text: t(DONE_KEY[group.way], {
-          system: group.system.name,
-        }),
-      },
-      { key: "number", icon: <NiCheck size="medium" />, text: t("filing-batches-done-number") },
-      ...(outcome.learning
-        ? [
-            {
-              key: "learning",
-              icon: <NiExclamationSquare size="medium" />,
-              text: t("filing-batches-done-learning", { system: group.system.name }),
-            },
-          ]
-        : []),
-    ];
-    return (
-      <OutcomeDialog
-        open
-        title={t("filing-batches-done-title", { count: outcome.count })}
-        lines={lines}
-        closeLabel={t("filing-batches-done-close")}
-        onClose={() => {
-          onApproved();
-          onClose();
-        }}
-      />
-    );
-  }
-
-  return (
-    <Dialog open onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{t("filing-batches-approve-title", { system: group.system.name })}</DialogTitle>
-      <DialogContent className="flex flex-col gap-4">
-        <Typography variant="body2">
-          {t(APPROVE_KEY[group.way], {
-            system: group.system.name,
-          })}
-        </Typography>
-        <Box className="flex flex-col">
-          {group.packages.map((item) => (
-            <FormControlLabel
-              key={item.id}
-              control={
-                <Checkbox
-                  checked={chosen.has(item.id)}
-                  onChange={(event) => {
-                    const next = new Set(chosen);
-                    if (event.target.checked) next.add(item.id);
-                    else next.delete(item.id);
-                    setChosen(next);
-                  }}
-                />
-              }
-              label={[item.caseSeq !== null ? caseLabel(item.caseSeq) : null, item.client].filter(Boolean).join(" · ")}
-            />
-          ))}
-        </Box>
-        {factor ? (
-          <SecondFactorPrompt
-            state="challenge"
-            reason={t("filing-batches-factor-reason")}
-            onConfirmed={() => {
-              setFactor(false);
-              void approve();
-            }}
-          />
-        ) : null}
-        {error ? (
-          <Alert severity="error" className="neutral bg-background-paper/60!" onClose={() => setError(null)}>
-            {error}
-          </Alert>
-        ) : null}
-      </DialogContent>
-      <DialogActions>
-        <Button color="grey" onClick={onClose} disabled={busy}>
-          {t("filing-batches-cancel")}
-        </Button>
-        <Button variant="contained" onClick={() => void approve()} disabled={busy || chosen.size === 0}>
-          {busy ? t("saving") : t("filing-batches-approve", { count: chosen.size })}
-        </Button>
-      </DialogActions>
-    </Dialog>
   );
 }

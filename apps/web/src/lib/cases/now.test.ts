@@ -353,6 +353,51 @@ describe("caseNow", () => {
     });
   });
 
+  it("says the lawyer's turn while a batch waits for their code or their extension, never ONE's work (0316)", () => {
+    const now = (status: string, batch: { status: string; way: string } | null) =>
+      caseNow(
+        base({
+          status: "drafting",
+          proceedings: [planned],
+          drafts: [{ id: "dr", proceedingId: "lw", status: "issued", work: null }],
+          filings: [
+            {
+              id: "fp",
+              proceedingId: "lw",
+              system: "eproc",
+              status: "ready",
+              blocker: null,
+              signature: { takesSigned: false, status: null },
+              byOne: { channel: null, blocker: "no_channel", submission: { status, channel: "browser" }, batch },
+            },
+          ],
+        }),
+      );
+    for (const status of ["owed", "claimed"]) {
+      const asked = now(status, { status: "awaiting_code", way: "browser" });
+      expect(asked.blocking.find((line) => line.id === "filing:fp")).toMatchObject({
+        owner: "firm",
+        actor: "lawyer",
+        text: { key: "case-now-filing-screen-code" },
+      });
+      expect(asked.working.find((line) => line.id === "filing:fp")).toBeUndefined();
+    }
+    expect(
+      now("owed", { status: "approved", way: "extension" }).blocking.find((line) => line.id === "filing:fp"),
+    ).toMatchObject({
+      owner: "firm",
+      actor: "lawyer",
+      text: { key: "case-now-filing-screen-extension" },
+    });
+    // ONE's browser in its queue, or at work: ONE's.
+    for (const batch of [{ status: "approved", way: "browser" }, { status: "running", way: "extension" }, null]) {
+      expect(now("owed", batch).working.find((line) => line.id === "filing:fp")).toMatchObject({
+        owner: "one",
+        text: { key: "case-now-filing-one" },
+      });
+    }
+  });
+
   it("says what ONE waits for to file on the court's screen, the firm's way or a lawyer's or the batch, never ONE's work", () => {
     const screen = (
       firmWay: "browser" | "extension" | "hand" | null,

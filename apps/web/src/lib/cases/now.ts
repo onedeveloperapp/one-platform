@@ -158,6 +158,8 @@ type Filing = {
     submission: { status: string; channel?: string; attempts?: number; retryAfter?: string | null } | null;
     /** The court's screen ONE files on where its court has no channel (0263), and how its lawyers file there. */
     screen?: ScreenFilingFacts | null;
+    /** The batch in course its filing on the court's screen is in (0264, 0316): whose turn it is there. */
+    batch?: { status: string; way: string } | null;
   } | null;
 };
 type Deadline = { id: string; status: string; overdue: boolean; review: boolean };
@@ -1050,7 +1052,27 @@ export function caseNow(input: CaseNowInput): CaseNow {
           const onScreen = byOne?.submission?.channel === "browser" || byOne?.submission?.channel === "extension";
           const where =
             byOne?.channel === "test_court" ? { message: "filing-one-test-court" } : systemWord(filing.system);
-          if (onScreen && sent === "confirming") {
+          // The batch waits for its lawyer, never for ONE (the audit of /protocolo, 2026-11-30): the court asked the
+          // lawyer's code, or the lawyer's extension has not opened the court's system yet.
+          const batch = onScreen && (sent === "owed" || sent === "claimed") ? (byOne?.batch ?? null) : null;
+          const lawyerTurn =
+            batch?.status === "awaiting_code"
+              ? "case-now-filing-screen-code"
+              : batch?.status === "approved" && batch.way === "extension"
+                ? "case-now-filing-screen-extension"
+                : null;
+          if (lawyerTurn) {
+            blocking.push(
+              item({
+                id: `filing:${filing.id}`,
+                owner: "firm",
+                actor: "lawyer",
+                tone: "attention",
+                text: { key: lawyerTurn, values: { kind, system: where } },
+                section: "filing",
+              }),
+            );
+          } else if (onScreen && sent === "confirming") {
             blocking.push(
               item({
                 id: `filing:${filing.id}`,

@@ -12,6 +12,14 @@ import { cleanup, render, screen } from "@testing-library/react";
 
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/components/firm/filing-choice-dialog", () => ({ default: () => null }));
+// The server's actions stand for themselves: nothing here writes.
+vi.mock("@/lib/filing-ways/actions", () => ({
+  approveFilingBatch: vi.fn(),
+  giveBatchCode: vi.fn(),
+  confirmFilingSubmission: vi.fn(),
+  openBatchSummary: vi.fn(),
+  readMyFilingWays: vi.fn(),
+}));
 
 /** A lawsuit the court took through a batch of the lawyer's extension, its submission as the database recorded it. */
 const filingOf = (status: "filed" | "ready", submission: { protocol: string | null; error: string | null }) =>

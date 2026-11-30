@@ -1,7 +1,14 @@
 import "server-only";
 
 import { momentLabel } from "@/lib/ai/approvals";
-import { isPackageStatus, mayBeAtCourt, type PackageStatus, QUEUE_SHOWN } from "@/lib/cases/filing";
+import {
+  isPackageStatus,
+  mayBeAtCourt,
+  type OneFiling,
+  oneFilingOf,
+  type PackageStatus,
+  QUEUE_SHOWN,
+} from "@/lib/cases/filing";
 import { type FilingSheetData, filingSheetOf } from "@/lib/cases/filing-sheet";
 import { isWay, type ScreenFilingFacts, type Way } from "@/lib/filing-ways/ways";
 import { pscAvailable } from "@/lib/psc/provider";
@@ -103,7 +110,66 @@ export type FilingByOne = {
    * work, not found, unclear or stopped, and when. Absent where none was made, or it could not be read.
    */
   lookup?: FilingLookupState | null;
+  /**
+   * The batch a filing on the court's screen is in while it goes (0264), so the case says whose turn it is there and
+   * the lawyer answers in place: the court's code, their extension, the confirmation of ONE's first filing (0316).
+   * Absent where the filing is in no batch in course, or it could not be read.
+   */
+  batch?: FilingBatchState | null;
 };
+
+/** The batch of a filing on a court's screen, as the case reads it (0264, 0316). */
+export type FilingBatchState = {
+  id: string;
+  status: "approved" | "running" | "awaiting_code" | "awaiting_confirmation";
+  way: "browser" | "extension";
+  /** The lawyer whose access files it, who approved it: the one who answers the court's code and confirms. */
+  personId: string | null;
+  codeKind: "app" | "email" | null;
+  /** The court's screen ONE kept where it stopped before the first filing in a system, for the lawyer to look at. */
+  summaryFileId: string | null;
+};
+
+const OPEN_BATCH = ["approved", "running", "awaiting_code", "awaiting_confirmation"] as const;
+
+/** The batch in course of each filing named, by filing (0316); a read that fails says nothing of any. */
+async function batchesOf(supabase: SupabaseClient, submissionIds: string[]): Promise<Map<string, FilingBatchState>> {
+  if (submissionIds.length === 0) return new Map();
+  const submissions = await supabase
+    .from("filing_submissions")
+    .select("id, batch_id, summary_file_id")
+    .in("id", submissionIds);
+  if (submissions.error || !Array.isArray(submissions.data)) return new Map();
+  const rows = (submissions.data as { id: string; batch_id: string | null; summary_file_id: string | null }[]).filter(
+    (row) => row.batch_id !== null,
+  );
+  if (rows.length === 0) return new Map();
+  const batches = await supabase
+    .from("filing_batches")
+    .select("id, status, way, person_id, code_kind")
+    .in("id", [...new Set(rows.map((row) => row.batch_id as string))]);
+  if (batches.error || !Array.isArray(batches.data)) return new Map();
+  const byId = new Map(
+    (
+      batches.data as { id: string; status: string; way: string; person_id: string | null; code_kind: string | null }[]
+    ).map((row) => [row.id, row]),
+  );
+  const found = new Map<string, FilingBatchState>();
+  for (const row of rows) {
+    const batch = byId.get(row.batch_id as string);
+    if (!batch || !(OPEN_BATCH as readonly string[]).includes(batch.status)) continue;
+    if (batch.way !== "browser" && batch.way !== "extension") continue;
+    found.set(row.id, {
+      id: batch.id,
+      status: batch.status as FilingBatchState["status"],
+      way: batch.way,
+      personId: batch.person_id,
+      codeKind: batch.code_kind === "app" || batch.code_kind === "email" ? batch.code_kind : null,
+      summaryFileId: row.summary_file_id,
+    });
+  }
+  return found;
+}
 
 /** Where the lookup of a filing in the court's system stands (0314), and since when. */
 export type FilingLookupState = {
@@ -451,11 +517,24 @@ export async function loadCaseFilings(
       filings.filter((filing) => filing.status === "ready").map((filing) => filing.id),
     ),
   ]);
-  // The latest lookup in the court's system of each filing that may be there (0314).
-  const lookups = await lookupsOf(
-    supabase,
-    [...byOne.values()].flatMap((one) => (one.submission?.status === "unknown" ? [one.submission.id] : [])),
-  );
+  // The latest lookup in the court's system of each filing that may be there (0314), and the batch in course of each
+  // filing on a court's screen (0316).
+  const [lookups, batches] = await Promise.all([
+    lookupsOf(
+      supabase,
+      [...byOne.values()].flatMap((one) => (one.submission?.status === "unknown" ? [one.submission.id] : [])),
+    ),
+    batchesOf(
+      supabase,
+      [...byOne.values()].flatMap((one) =>
+        one.submission &&
+        (one.submission.channel === "browser" || one.submission.channel === "extension") &&
+        ["owed", "claimed", "confirming", "sending"].includes(one.submission.status)
+          ? [one.submission.id]
+          : [],
+      ),
+    ),
+  ]);
   return filings.map((filing) => {
     const one = byOne.get(filing.id) ?? null;
     return {
@@ -467,6 +546,7 @@ export async function loadCaseFilings(
             ...one,
             screen: screens(filing),
             lookup: one.submission ? (lookups.get(one.submission.id) ?? null) : null,
+            batch: one.submission ? (batches.get(one.submission.id) ?? null) : null,
           }
         : null,
       sheet: sheets.get(filing.id) ?? null,
@@ -602,6 +682,11 @@ export type QueuedFiling = {
    * before anything goes again, so it is never said ready to file.
    */
   atCourt: boolean;
+  /**
+   * Where ONE's own filing of it stands (0316, `oneFilingOf`): with ONE, filed with no number, or back with the
+   * lawyer. One with ONE or filed is never said ready to file: ONE files it, or the receipt is what is owed.
+   */
+  oneFiling: OneFiling | null;
   /** Where the court's system takes the files signed: how ONE's signature of them stands. */
   signature: FilingSignature["status"] | null;
 };
@@ -635,10 +720,12 @@ export async function loadFilingQueue(
   let query = supabase
     .from("filing_packages")
     .select(
-      "id, case_id, proceeding_id, court, system, status, requested_at, signature_status, filing_package_items(id), filing_submissions(status), proceedings(kind, comarca), cases!inner(seq, module, case_parties(role, guardian_id, people(full_name)))",
+      "id, case_id, proceeding_id, court, system, status, requested_at, signature_status, filing_package_items(id), filing_submissions(status), proceedings(kind, comarca), cases!inner(seq, module, status, case_parties(role, guardian_id, people(full_name)))",
     )
     .eq("org_id", firmId)
-    .in("status", ["requested", "ready", "failed"]);
+    .in("status", ["requested", "ready", "failed"])
+    // A case closed or declined files nothing: the home's count leaves it out the same way (`firm_today`, 0316).
+    .not("cases.status", "in", "(closed,declined)");
   if (module) query = query.eq("cases.module", module);
   const { data, error } = await query.order("requested_at", { ascending: true }).limit(QUEUE_SHOWN + 1);
   if (error) throw new Error("the filing queue could not be read");
@@ -675,6 +762,7 @@ export async function loadFilingQueue(
         requestedAt: row.requested_at,
         blocker: holds.get(row.id) ?? null,
         atCourt: mayBeAtCourt(row.status, many(row.filing_submissions)[0]?.status),
+        oneFiling: oneFilingOf(row.status, many(row.filing_submissions)[0]?.status),
         signature: (SIGNATURE_STATUSES as readonly string[]).includes(row.signature_status ?? "")
           ? (row.signature_status as FilingSignature["status"])
           : null,

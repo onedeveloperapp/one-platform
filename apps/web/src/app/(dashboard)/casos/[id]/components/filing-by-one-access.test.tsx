@@ -25,6 +25,15 @@ vi.mock("@/components/firm/filing-choice-dialog", () => ({
   ),
 }));
 
+// The server's actions stand for themselves: nothing here writes.
+vi.mock("@/lib/filing-ways/actions", () => ({
+  approveFilingBatch: vi.fn(),
+  giveBatchCode: vi.fn(),
+  confirmFilingSubmission: vi.fn(),
+  openBatchSummary: vi.fn(),
+  readMyFilingWays: vi.fn(),
+}));
+
 const VIEWER = "u0000000-0000-4000-8000-000000000001";
 const COLLEAGUE = "u0000000-0000-4000-8000-000000000002";
 const ASKED = "/casos/c1?acesso=pje-tjrj&aba=acao#case-filing";

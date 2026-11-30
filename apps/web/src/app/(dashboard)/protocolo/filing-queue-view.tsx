@@ -4,7 +4,7 @@ import FilingBatches from "./filing-batches";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 
 import { Alert, Box, Button, Card, CardContent, Grid, MenuItem, TextField, Typography } from "@mui/material";
 
@@ -15,6 +15,7 @@ import NumberCard from "@/components/product/number-card";
 import PageHeader from "@/components/product/page-header";
 import StatusChip, { type StatusTone } from "@/components/product/status-chip";
 import type { TileTone } from "@/components/product/tile-tone";
+import { useLiveRead } from "@/components/product/use-live-read";
 import IllustrationDocumentation from "@/icons/illustrations/illustration-documentation";
 import NiClock from "@/icons/nexture/ni-clock";
 import NiExclamationHexagon from "@/icons/nexture/ni-exclamation-hexagon";
@@ -38,6 +39,7 @@ import {
   type QueueView,
 } from "@/lib/cases/filing-queue";
 import type { FilingBatchesState } from "@/lib/filing-ways/batches-read";
+import { readFilingPulse } from "@/lib/filing-ways/pulse-read";
 import { type PageScope, scopeCrumbs } from "@/lib/modules/offer";
 import { countText } from "@/lib/numbers/compare";
 
@@ -46,6 +48,8 @@ export type FilingQueueState =
       kind: "ready";
       firm: string;
       firmId: string;
+      /** The mark of what the page shows (`filing_pulse`, 0316); null when it could not be read: the page is not followed. */
+      pulse: string | null;
       /** What ONE files on the courts' screens (0264); null when it could not be read. */
       batches: FilingBatchesState | null;
       rows: QueuedFiling[];
@@ -88,8 +92,11 @@ const SORT_KEY: Record<QueueSort, string> = {
   newest: "filing-queue-sort-newest",
 };
 
-/** The views a card counts, with its icon and tint: what is to file, being built, held, and what failed. */
-const CARD: Record<Exclude<QueueView, "todos">, { tone: TileTone; icon: ReactNode }> = {
+/**
+ * The views a card counts, with its icon and tint: what is to file, being built, held, and what failed. What ONE files
+ * is a view of the bar, and the card of the batches above says where it stands.
+ */
+const CARD: Record<Exclude<QueueView, "todos" | "com-o-one">, { tone: TileTone; icon: ReactNode }> = {
   prontos: { tone: "primary", icon: <NiScale size="medium" /> },
   montagem: { tone: "accent-1", icon: <NiClock size="medium" /> },
   impedidos: { tone: "accent-4", icon: <NiLock size="medium" /> },
@@ -102,8 +109,14 @@ const CARD: Record<Exclude<QueueView, "todos">, { tone: TileTone; icon: ReactNod
  * the bar of every list of ONE finds a client, a case or a comarca and keeps to a court or a system; the packages
  * are grouped by court and system, because a lawyer files a run of them in one system with one login, and each one
  * opens its case, where the files are downloaded in order and the receipt is attached. Success is an empty queue.
- * The queue is read whole (at most `QUEUE_SHOWN`), so the bar decides in the browser and never asks again.
+ * The queue is read whole (at most `QUEUE_SHOWN`), so the bar decides in the browser and never asks again. A package
+ * ONE files is said with ONE, never ready, and one ONE filed with no number says its receipt is owed (0316). The page
+ * follows the database while it is open (`filing_pulse`): a package ONE builds, a filing of a batch as it goes, a code
+ * the court asks show by themselves, and the header says when it last knew it was current.
  */
+/** A row the lawyer acts on now: a package to file, or a receipt ONE's filing with no number left to attach. */
+const asksLawyer = (row: QueuedFiling) => inQueueView(row, "prontos") || row.oneFiling === "filed";
+
 export default function FilingQueueView({ state }: { state: FilingQueueState }) {
   const t = useTranslations("product");
   const router = useRouter();
@@ -123,6 +136,18 @@ export default function FilingQueueView({ state }: { state: FilingQueueState }) 
     [rows, view, search, court, system, sort],
   );
   const systemName = (key: string) => t(SYSTEM_KEY[key] ?? "case-system-outro");
+
+  // The page follows the database while it is open: often while ONE builds a package or files one, or a batch is in
+  // course; less often otherwise; at once after the person acted here.
+  const firmId = ready?.firmId ?? null;
+  const live = useLiveRead({
+    stamp: ready?.pulse ?? null,
+    read: useCallback(() => (firmId ? readFilingPulse(firmId) : Promise.resolve(null)), [firmId]),
+    busy:
+      rows.some((row) => row.status === "requested" || row.oneFiling === "working") ||
+      (ready?.batches?.batches.length ?? 0) > 0,
+    onChange: useCallback(() => router.refresh(), [router]),
+  });
   const narrowed = Boolean(search.trim()) || court !== null || system !== null;
 
   const views: ListView[] = QUEUE_VIEWS.map((key) => ({
@@ -148,12 +173,23 @@ export default function FilingQueueView({ state }: { state: FilingQueueState }) 
         title={t("filing-queue-title")}
         crumbs={scopeCrumbs(t("approvals-home"), t("filing-queue-title"), ready?.scope.current ?? null)}
         description={ready ? t("filing-queue-description") : undefined}
+        detail={
+          live.live && live.checkedAt
+            ? t("today-live", {
+                time: new Intl.DateTimeFormat("pt-BR", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  timeZone: "America/Sao_Paulo",
+                }).format(new Date(live.checkedAt)),
+              })
+            : undefined
+        }
       />
       {ready ? (
         <ModuleScope path="/protocolo" modules={ready.scope.modules} current={ready.scope.current?.key ?? null} />
       ) : null}
 
-      {ready?.batches ? <FilingBatches state={ready.batches} firmId={ready.firmId} /> : null}
+      {ready?.batches ? <FilingBatches state={ready.batches} onActed={live.acted} /> : null}
       {ready && ready.lawyer && !ready.batches ? (
         <Alert severity="error" className="neutral bg-background-paper/60!">
           {t("filing-batches-read-error")}
@@ -342,9 +378,15 @@ export default function FilingQueueView({ state }: { state: FilingQueueState }) 
                             row.status === "ready" ? t("filing-queue-files", { count: row.files }) : null,
                             t("filing-queue-asked", { when: row.requestedLabel }),
                             row.blocker ? t("filing-queue-blocked") : null,
+                            row.oneFiling === "returned" ? t("filing-queue-one-returned") : null,
                             // What the signature waits for is said only where a lawyer can give it, and of a
                             // package nothing keeps from being filed.
-                            row.status !== "ready" || !row.signature || row.blocker || row.atCourt
+                            row.status !== "ready" ||
+                            !row.signature ||
+                            row.blocker ||
+                            row.atCourt ||
+                            row.oneFiling === "working" ||
+                            row.oneFiling === "filed"
                               ? null
                               : row.signature === "signed"
                                 ? t("filing-queue-signed")
@@ -361,17 +403,22 @@ export default function FilingQueueView({ state }: { state: FilingQueueState }) 
                         </Typography>
                       </Box>
                       {/* A package something of its case holds, or whose filing may be at the court, is never said
-                          ready: it waits for that first. */}
+                          ready: it waits for that first. One ONE files is with ONE; one ONE filed with no number owes
+                          its receipt. */}
                       {row.atCourt ? (
                         <StatusChip tone="attention" label={t("filing-status-maybe-at-court")} />
+                      ) : row.oneFiling === "working" ? (
+                        <StatusChip tone="info" label={t("filing-queue-with-one")} />
+                      ) : row.oneFiling === "filed" ? (
+                        <StatusChip tone="attention" label={t("filing-queue-receipt-owed")} />
                       ) : row.blocker && row.status !== "failed" ? (
                         <StatusChip tone="attention" label={t("filing-queue-view-impedidos")} />
                       ) : (
                         <StatusChip tone={STATUS_TONE[row.status]} label={t(PACKAGE_STATUS_KEY[row.status])} />
                       )}
                       <Button
-                        variant={inQueueView(row, "prontos") ? "contained" : "outlined"}
-                        color={inQueueView(row, "prontos") ? "primary" : "grey"}
+                        variant={asksLawyer(row) ? "contained" : "outlined"}
+                        color={asksLawyer(row) ? "primary" : "grey"}
                         size="small"
                         href={`/casos/${row.caseId}#case-filing`}
                         LinkComponent={Link}

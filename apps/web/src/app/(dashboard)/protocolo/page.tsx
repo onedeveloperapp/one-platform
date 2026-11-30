@@ -1,8 +1,8 @@
 import FilingQueueView, { type FilingQueueState } from "./filing-queue-view";
 
 import { loadFilingQueue } from "@/lib/cases/filing-facts";
-import { loadFilingBatches } from "@/lib/filing-ways/batches-read";
 import { isQueueView } from "@/lib/cases/filing-queue";
+import { loadFilingBatches } from "@/lib/filing-ways/batches-read";
 import { getMemberContext } from "@/lib/member/context";
 import { pageScopeOf } from "@/lib/modules/offer";
 
@@ -12,7 +12,9 @@ import { pageScopeOf } from "@/lib/modules/offer";
  * session: row-level security shows the packages of their firm only. The
  * work on each is done on its case. `?modulo=` keeps it to the packages of
  * the cases of one module (migration 0078), and `?ver=` opens one of its
- * ready views (`prontos`: the packages ready to file).
+ * ready views (`prontos`: the packages ready to file). The mark of what the
+ * page shows (`filing_pulse`, 0316) is read before what it shows, so a change
+ * in between makes the open page read itself again, never go unseen.
  */
 async function loadQueue(modulo: string | undefined, ver: string | undefined): Promise<FilingQueueState> {
   const context = await getMemberContext();
@@ -20,6 +22,10 @@ async function loadQueue(modulo: string | undefined, ver: string | undefined): P
   if (!context.firm) return { kind: "no-firm" };
   const scope = pageScopeOf(context.catalog, context.modules, modulo);
   try {
+    const pulse = await context.supabase.rpc("filing_pulse", { target_org: context.firm.id }).then(
+      ({ data, error }) => (error || typeof data !== "string" ? null : data),
+      () => null,
+    );
     const queue = await loadFilingQueue(
       context.supabase,
       context.firm.id,
@@ -32,6 +38,7 @@ async function loadQueue(modulo: string | undefined, ver: string | undefined): P
       kind: "ready",
       firm: context.firm.name,
       firmId: context.firm.id,
+      pulse,
       batches,
       rows: queue.rows,
       truncated: queue.truncated,

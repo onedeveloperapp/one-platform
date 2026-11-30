@@ -31,6 +31,25 @@ export const PACKAGE_STATUS_KEY: Record<PackageStatus, string> = {
 export const mayBeAtCourt = (packageStatus: string | null | undefined, submissionStatus: string | null | undefined) =>
   packageStatus === "ready" && submissionStatus === "unknown";
 
+/**
+ * Where ONE's own filing of a ready package stands, as the queue says it (0316): with ONE (in a lawyer's batch or the
+ * court's channel, going or about to), filed with no number the lawyer could take (the receipt goes by hand), or back
+ * with the lawyer (the court refused it, or it could not be sent). Null with none, and for one that may be at the
+ * court (`mayBeAtCourt` says that). The queue said "Pronto para protocolar" of a package ONE was filing in a batch, and
+ * counted it among those to file (the audit of /protocolo, 2026-11-30); `firm_today` counts by the same rule.
+ */
+export type OneFiling = "working" | "filed" | "returned";
+export function oneFilingOf(
+  packageStatus: string | null | undefined,
+  submissionStatus: string | null | undefined,
+): OneFiling | null {
+  if (packageStatus !== "ready" || !submissionStatus) return null;
+  if (["owed", "claimed", "confirming", "sending"].includes(submissionStatus)) return "working";
+  if (submissionStatus === "filed") return "filed";
+  if (submissionStatus === "refused" || submissionStatus === "failed") return "returned";
+  return null;
+}
+
 /** Why a document cannot go as it is, or why the package could not be built. */
 export const FILING_PROBLEM_KEY: Record<string, string> = {
   not_a_pdf: "filing-problem-not-a-pdf",

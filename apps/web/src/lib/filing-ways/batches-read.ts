@@ -19,8 +19,6 @@ import type { MemberContext } from "@/lib/member/context";
 
 export type FilingBatchesState = {
   viewerId: string;
-  /** The pulse the screen was drawn with (`readBatchesPulse`): the batches in course by state and last change. */
-  pulse: string;
   batches: BatchView[];
   /** The batches ONE's browser or a lawyer's extension stopped lately, each with why (a person's own stop is not said). */
   stopped: StoppedBatch[];
@@ -50,7 +48,7 @@ export async function loadFilingBatches(
   const [batches, team, stoppedRows] = await Promise.all([
     context.supabase
       .from("filing_batches")
-      .select("id, person_id, system_key, way, status, code_kind, updated_at")
+      .select("id, person_id, system_key, way, status, code_kind")
       .eq("org_id", firm.id)
       .in("status", [...OPEN_BATCH_STATUSES])
       .order("approved_at", { ascending: true })
@@ -75,7 +73,6 @@ export async function loadFilingBatches(
     way: string;
     status: string;
     code_kind: string | null;
-    updated_at: string;
   }[];
   const ids = batchRows.map((row) => row.id);
   const submissions = ids.length
@@ -189,10 +186,6 @@ export async function loadFilingBatches(
     }));
   }
 
-  const pulse = [...batchRows]
-    .sort((a, b) => (a.id < b.id ? -1 : 1))
-    .map((row) => `${row.id}:${row.status}:${row.updated_at}`)
-    .join("|");
   const stopped: StoppedBatch[] = (
     (stoppedRows.data ?? []) as {
       id: string;
@@ -217,5 +210,5 @@ export async function loadFilingBatches(
       : [],
   );
 
-  return { viewerId: context.userId, pulse, batches: views, stopped, eligible, unchosen };
+  return { viewerId: context.userId, batches: views, stopped, eligible, unchosen };
 }

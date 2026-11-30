@@ -9,7 +9,7 @@ import type { QueuedFiling } from "@/lib/cases/filing-facts";
  */
 
 /** The ready views of the queue, in the order the bar lists them. */
-export const QUEUE_VIEWS = ["todos", "prontos", "montagem", "impedidos", "falha"] as const;
+export const QUEUE_VIEWS = ["todos", "prontos", "com-o-one", "montagem", "impedidos", "falha"] as const;
 export type QueueView = (typeof QUEUE_VIEWS)[number];
 
 export const isQueueView = (value: unknown): value is QueueView =>
@@ -25,14 +25,24 @@ export const isQueueSort = (value: unknown): value is QueueSort =>
 /**
  * Whether a package is in a view. Ready to file is ready with nothing keeping its lawsuit from being filed: a package
  * something blocks waits for that before anybody files it, so it is counted where it is blocked, never as ready; so
- * does one whose filing may already be at the court, until a lawyer says what they found there (0313).
+ * does one whose filing may already be at the court, until a lawyer says what they found there (0313). One ONE files
+ * (in a lawyer's batch, or through the court's channel) is with ONE, and one ONE filed with no number owes its receipt:
+ * neither is to file (0316, the rule `firm_today` counts the home's tile by).
  */
 export function inQueueView(row: QueuedFiling, view: QueueView): boolean {
   switch (view) {
     case "todos":
       return true;
     case "prontos":
-      return row.status === "ready" && !row.blocker && !row.atCourt;
+      return (
+        row.status === "ready" &&
+        !row.blocker &&
+        !row.atCourt &&
+        row.oneFiling !== "working" &&
+        row.oneFiling !== "filed"
+      );
+    case "com-o-one":
+      return row.status === "ready" && row.oneFiling === "working";
     case "montagem":
       return row.status === "requested";
     case "impedidos":
