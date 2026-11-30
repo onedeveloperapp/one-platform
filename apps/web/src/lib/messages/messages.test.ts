@@ -37,6 +37,11 @@ const notices = (copy: BellCopy): Record<keyof BellCopy, BellText> => ({
   filingBatchConfirm: copy.filingBatchConfirm("eproc do TJSP"),
   filingBatchStopped: copy.filingBatchStopped("Projudi do TJGO"),
   filingAccessAsk: copy.filingAccessAsk("A ação do caso nº 19", "PJe do TJRJ"),
+  filingLookupAsk: copy.filingLookupAsk(
+    "A ação do caso nº 19",
+    "PJe do TJRJ",
+    "Entre no sistema com o seu login, no Chrome da extensão do ONE: ela confere sozinha.",
+  ),
   aiDown: copy.aiDown("Anthropic", "6 de novembro de 2026, 10:12"),
   aiUp: copy.aiUp("Anthropic", "20 de novembro de 2026, 13:44"),
   supportAccess: copy.supportAccess("Ana", "pagamento duplicado", 30),

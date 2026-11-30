@@ -7,7 +7,7 @@
  */
 import { chromeApi } from "./chrome";
 
-import { act, type ActOp, frameRows, frameText, watchChanges } from "@/lib/court-extension/act";
+import { act, type ActOp, frameRows, frameText, pageSignedOut, watchChanges } from "@/lib/court-extension/act";
 import { captureScreen, type MappedStep, pageStep, stepOf } from "@/lib/court-extension/capture";
 
 const ext = chromeApi();
@@ -62,3 +62,10 @@ ext.runtime
     if (recording) send(pageStep(place(), new Date()));
   })
   .catch(() => undefined);
+
+// A page of the court that loaded in the top frame tells the extension's background whether the lawyer is logged in
+// there (0317): a logged-in page lets it ask ONE, at most every ten minutes, whether a filing waits for a lookup at
+// this system, which it then looks up in a tab of its own. A frame inside the page never tells it.
+if (window === window.top) {
+  ext.runtime.sendMessage({ type: "court_page", signedOut: pageSignedOut(document) }).catch(() => undefined);
+}

@@ -42,6 +42,13 @@ export type ExtensionLink = {
   label: string | null;
   linkedAt: string | null;
   lastSeenAt: string | null;
+  /**
+   * From 0317: the version the extension said in its last call (none from one before 0.6.0), the least version ONE
+   * gives work to, and whether the lawyer lets it look up with no panel open.
+   */
+  version?: string | null;
+  minimum?: string | null;
+  background?: boolean;
 };
 
 export type FilingTerm = { id: string; title: string; bodyMd: string };

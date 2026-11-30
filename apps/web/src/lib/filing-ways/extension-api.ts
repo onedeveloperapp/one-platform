@@ -15,7 +15,10 @@ import {
   receiptText,
   REFUSAL_STATUS,
   TOKEN_PATTERN,
+  versionBelow,
+  versionParts,
 } from "@/lib/filing-ways/extension-protocol";
+import { EXTENSION_CURRENT } from "@/lib/filing-ways/extension-version";
 import {
   type LookupDeps,
   lookupRowOf,
@@ -58,6 +61,8 @@ export type ExtensionCall = {
   path: readonly string[];
   authorization: string | null;
   body: Record<string, unknown> | null;
+  /** The version the extension says (`X-One-Extensao`, from 0.6.0); none from an older one. */
+  version?: string | null;
 };
 
 export type ExtensionDeps = LookupDeps;
@@ -92,7 +97,18 @@ const claimOf = (body: Record<string, unknown>): number | null =>
 
 // ---------- Who calls, and what of theirs ----------
 
-type Linked = { linkId: string; orgId: string; userId: string };
+/**
+ * Who calls (0263), with what ONE knows of their extension (0317): whether the lawyer lets it look up with no panel
+ * open, and whether it is below the least version ONE gives work to.
+ */
+type Linked = {
+  linkId: string;
+  orgId: string;
+  userId: string;
+  background: boolean;
+  minimum: string | null;
+  outdated: boolean;
+};
 
 type BatchRow = {
   id: string;
@@ -104,13 +120,31 @@ type BatchRow = {
   claims: number;
 };
 
-async function linkOf(service: SupabaseClient, token: string): Promise<Linked | null> {
-  const { data, error } = await service.rpc("extension_link_of", { target_token_hash: hashOf(token) });
+async function linkOf(service: SupabaseClient, token: string, version: string | null): Promise<Linked | null> {
+  const said = versionParts(version) ? (version ?? "").trim() : null;
+  const { data, error } = await service.rpc("extension_link_of", {
+    target_token_hash: hashOf(token),
+    target_version: said,
+  });
   if (error) throw new Error("extension_link_of failed");
-  const answer = (data ?? {}) as { ok?: boolean; link_id?: string; org_id?: string; user_id?: string };
-  return answer.ok && answer.link_id && answer.org_id && answer.user_id
-    ? { linkId: answer.link_id, orgId: answer.org_id, userId: answer.user_id }
-    : null;
+  const answer = (data ?? {}) as {
+    ok?: boolean;
+    link_id?: string;
+    org_id?: string;
+    user_id?: string;
+    background?: boolean;
+    minimum?: string | null;
+  };
+  if (!answer.ok || !answer.link_id || !answer.org_id || !answer.user_id) return null;
+  const minimum = typeof answer.minimum === "string" ? answer.minimum : null;
+  return {
+    linkId: answer.link_id,
+    orgId: answer.org_id,
+    userId: answer.user_id,
+    background: answer.background !== false,
+    minimum,
+    outdated: versionBelow(said, minimum),
+  };
 }
 
 /** A batch of the linked lawyer, of their firm, filed by their extension; null for any other. */
@@ -174,9 +208,23 @@ async function link(deps: ExtensionDeps, body: Record<string, unknown> | null): 
   return answered({ token, lawyer: names.lawyer, firm: names.firm });
 }
 
-/** Who the extension is linked to, and the batches of theirs it may file. */
+/**
+ * Who the extension is linked to, and the batches of theirs it may file. An extension below the least version ONE
+ * gives work to (0317) is answered with its lists empty, never refused: the panel of version 0.5 reads a refusal as no
+ * connection, and sends the lawyer to look for a fault in their network; ONE's own screens say to update it.
+ */
 async function situation(deps: ExtensionDeps, linked: Linked): Promise<ExtensionAnswer> {
   const { service } = deps;
+  const versions = {
+    outdated: linked.outdated,
+    minimum: linked.minimum,
+    current: EXTENSION_CURRENT,
+    background: linked.background,
+  };
+  if (linked.outdated) {
+    const names = await namesOf(service, linked.orgId, linked.userId);
+    return answered({ lawyer: names.lawyer, firm: names.firm, batches: [], lookups: [], ...versions });
+  }
   const [names, batches, systems, trusted] = await Promise.all([
     namesOf(service, linked.orgId, linked.userId),
     service
@@ -188,7 +236,7 @@ async function situation(deps: ExtensionDeps, linked: Linked): Promise<Extension
       .in("status", ["approved", "running", "awaiting_confirmation"])
       .order("approved_at", { ascending: true })
       .limit(20),
-    service.from("court_screen_systems").select("key, name, host"),
+    service.from("court_screen_systems").select("key, name, host, entry_path"),
     service.from("court_screen_maps").select("system_key").eq("status", "trusted"),
   ]);
   if (batches.error || systems.error || trusted.error) return refused("unavailable");
@@ -203,7 +251,14 @@ async function situation(deps: ExtensionDeps, linked: Linked): Promise<Extension
         )
     : { data: [], error: null };
   if (counts.error) return refused("unavailable");
-  const bySystem = new Map(((systems.data ?? []) as ExtensionSystem[]).map((system) => [system.key, system]));
+  const bySystem = new Map(
+    ((systems.data ?? []) as (Omit<ExtensionSystem, "entry"> & { entry_path?: string | null })[]).map(
+      ({ entry_path: entry, ...system }): [string, ExtensionSystem] => [
+        system.key,
+        { ...system, entry: entry ?? null },
+      ],
+    ),
+  );
   // The filings the lawyer's extension may look up in the court's system (0314); none said while they cannot be read,
   // the batches going on all the same, and asked again at the panel's next reading.
   const lookups = (await lookupsOwed(service, linked.orgId, linked.userId, bySystem)) ?? [];
@@ -224,7 +279,26 @@ async function situation(deps: ExtensionDeps, linked: Linked): Promise<Extension
       },
     ];
   });
-  return answered({ lawyer: names.lawyer, firm: names.firm, batches: list, lookups });
+  return answered({ lawyer: names.lawyer, firm: names.firm, batches: list, lookups, ...versions });
+}
+
+/**
+ * The lawyer turns their extension's lookups with no panel open off or on, from its panel (0317): recorded as theirs,
+ * for the link that calls alone.
+ */
+async function background(
+  deps: ExtensionDeps,
+  linked: Linked,
+  body: Record<string, unknown>,
+): Promise<ExtensionAnswer> {
+  if (typeof body.on !== "boolean") return refused("invalid_body");
+  const { data, error } = await deps.service.rpc("set_extension_link_background", {
+    target_link: linked.linkId,
+    target_on: body.on,
+  });
+  if (error) return refused("unavailable");
+  const answer = (data ?? {}) as { ok?: boolean; code?: string };
+  return answer.ok ? answered({ background: body.on }) : refused("not_found");
 }
 
 // ---------- Lookups of a filing in the court's system (0314) ----------
@@ -553,13 +627,21 @@ export async function handleExtensionCall(call: ExtensionCall, deps: ExtensionDe
 
   const token = tokenOf(call.authorization);
   if (!token) return refused("missing_token");
-  const linked = await linkOf(deps.service, token);
+  const linked = await linkOf(deps.service, token, call.version ?? null);
   if (!linked) return refused("invalid_token");
   if (call.method === "GET" && area === "situacao" && call.path.length === 1) return situation(deps, linked);
+  if (call.method === "POST" && area === "ligacao" && id === "segundo-plano" && call.path.length === 2) {
+    return background(deps, linked, call.body ?? {});
+  }
 
   if (call.method !== "POST" || call.path.length !== 3 || !id || !UUID.test(id)) return refused("not_found");
   const body = call.body ?? {};
   const claim = claimOf(body);
+  // An extension below the least version ONE gives work to starts nothing (0317); what it reports of a run it began
+  // before is still taken, so what it took to the court is recorded and never let go (0312).
+  if (linked.outdated && action === "iniciar" && (area === "lotes" || area === "consultas")) {
+    return refused("extension_outdated");
+  }
 
   if (area === "lotes") {
     if (action === "iniciar") return start(deps, linked, id);

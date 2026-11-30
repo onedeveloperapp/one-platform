@@ -24,39 +24,53 @@ export async function loadFilingWays(context: MemberContext): Promise<FilingWays
   if (!firm) return null;
   const lawyer = firm.firmFunction === "socio" || firm.firmFunction === "advogado";
 
-  const [systems, courts, firmWay, myWays, logins, links, registrations, decides, firmTerm, lawyerTerm, operation] =
-    await Promise.all([
-      context.supabase.from("court_screen_systems").select("key, court, system, name, ways, rule_note").order("court"),
-      context.supabase.from("courts").select("acronym, uf"),
-      context.supabase.from("firm_filing_ways").select("way").eq("org_id", firm.id).maybeSingle(),
-      context.supabase
-        .from("lawyer_filing_ways")
-        .select("system_key, way")
-        .eq("org_id", firm.id)
-        .eq("user_id", context.userId),
-      context.supabase
-        .from("connections")
-        .select("id, provider, status, metadata, last_error")
-        .eq("org_id", firm.id)
-        .eq("person_id", context.userId)
-        .like("provider", "court.%")
-        .neq("status", "disconnected"),
-      context.supabase
-        .from("extension_links")
-        .select("id, label, linked_at, last_seen_at")
-        .eq("org_id", firm.id)
-        .eq("user_id", context.userId)
-        .is("ended_at", null)
-        .not("linked_at", "is", null)
-        .order("linked_at", { ascending: false })
-        .limit(1),
-      context.supabase.from("oab_registrations").select("uf").eq("user_id", context.userId),
-      context.supabase.rpc("decides_for_firm", { target_org: firm.id }),
-      context.supabase.rpc("filing_term_in_force", { target_slug: "protocolo-escritorio" }),
-      context.supabase.rpc("filing_term_in_force", { target_slug: "protocolo-advogado" }),
-      // Whether ONE prepares the firm's filing packages at all (0256): a read that fails asks as if it did.
-      context.supabase.from("firm_operations").select("one_filing").eq("org_id", firm.id).maybeSingle(),
-    ]);
+  const [
+    systems,
+    courts,
+    firmWay,
+    myWays,
+    logins,
+    links,
+    registrations,
+    decides,
+    firmTerm,
+    lawyerTerm,
+    operation,
+    extensionSettings,
+  ] = await Promise.all([
+    context.supabase.from("court_screen_systems").select("key, court, system, name, ways, rule_note").order("court"),
+    context.supabase.from("courts").select("acronym, uf"),
+    context.supabase.from("firm_filing_ways").select("way").eq("org_id", firm.id).maybeSingle(),
+    context.supabase
+      .from("lawyer_filing_ways")
+      .select("system_key, way")
+      .eq("org_id", firm.id)
+      .eq("user_id", context.userId),
+    context.supabase
+      .from("connections")
+      .select("id, provider, status, metadata, last_error")
+      .eq("org_id", firm.id)
+      .eq("person_id", context.userId)
+      .like("provider", "court.%")
+      .neq("status", "disconnected"),
+    context.supabase
+      .from("extension_links")
+      .select("id, label, linked_at, last_seen_at, version, background_lookups")
+      .eq("org_id", firm.id)
+      .eq("user_id", context.userId)
+      .is("ended_at", null)
+      .not("linked_at", "is", null)
+      .order("linked_at", { ascending: false })
+      .limit(1),
+    context.supabase.from("oab_registrations").select("uf").eq("user_id", context.userId),
+    context.supabase.rpc("decides_for_firm", { target_org: firm.id }),
+    context.supabase.rpc("filing_term_in_force", { target_slug: "protocolo-escritorio" }),
+    context.supabase.rpc("filing_term_in_force", { target_slug: "protocolo-advogado" }),
+    // Whether ONE prepares the firm's filing packages at all (0256): a read that fails asks as if it did.
+    context.supabase.from("firm_operations").select("one_filing").eq("org_id", firm.id).maybeSingle(),
+    // The least version of the extension ONE gives work to (0317): a read that fails says nothing of it.
+    context.supabase.from("platform_settings").select("value").eq("key", "extension").maybeSingle(),
+  ]);
   if (
     systems.error ||
     courts.error ||
@@ -149,10 +163,26 @@ export async function loadFilingWays(context: MemberContext): Promise<FilingWays
   });
 
   const linkRow = (
-    (links.data ?? []) as { id: string; label: string | null; linked_at: string; last_seen_at: string | null }[]
+    (links.data ?? []) as {
+      id: string;
+      label: string | null;
+      linked_at: string;
+      last_seen_at: string | null;
+      version?: string | null;
+      background_lookups?: boolean | null;
+    }[]
   )[0];
+  const minimum = (extensionSettings.data as { value?: { minimum_version?: unknown } } | null)?.value?.minimum_version;
   const link: ExtensionLink | null = linkRow
-    ? { id: linkRow.id, label: linkRow.label, linkedAt: linkRow.linked_at, lastSeenAt: linkRow.last_seen_at }
+    ? {
+        id: linkRow.id,
+        label: linkRow.label,
+        linkedAt: linkRow.linked_at,
+        lastSeenAt: linkRow.last_seen_at,
+        version: linkRow.version ?? null,
+        minimum: typeof minimum === "string" ? minimum : null,
+        background: linkRow.background_lookups !== false,
+      }
     : null;
 
   return {

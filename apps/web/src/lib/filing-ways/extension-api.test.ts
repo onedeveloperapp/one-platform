@@ -85,7 +85,7 @@ describe("the backend of the lawyer's extension", () => {
     );
     expect(other).toEqual({ status: 401, body: { ok: false, error: "invalid_token" } });
     // Only the token's hash goes to the database.
-    expect(service.called[0]?.args).toEqual({ target_token_hash: hashOf(TOKEN) });
+    expect(service.called[0]?.args).toEqual({ target_token_hash: hashOf(TOKEN), target_version: null });
   });
 
   it("links an extension by the code ONE showed the lawyer, and answers its token once", async () => {
@@ -239,7 +239,14 @@ describe("the lookups of the lawyer's extension (0314)", () => {
     );
     const answer = await handleExtensionCall(call("GET", ["situacao"], null), { service: owed as never });
     expect(answer.body.lookups).toEqual([
-      { submissionId: SUBMISSION, system: SYSTEMS[0], caseSeq: 19, client: "Cliente", sentAt: "2026-11-27T19:50:24Z" },
+      {
+        submissionId: SUBMISSION,
+        system: { ...SYSTEMS[0], entry: null },
+        caseSeq: 19,
+        client: "Cliente",
+        sentAt: "2026-11-27T19:50:24Z",
+        unattended: false,
+      },
     ]);
     const unread = standIn({ extension_link_of: linked }, { court_screen_systems: SYSTEMS });
     const still = await handleExtensionCall(call("GET", ["situacao"], null), { service: unread as never });
@@ -327,6 +334,209 @@ describe("the lookups of the lawyer's extension (0314)", () => {
           target_error: null,
         },
       },
+    ]);
+  });
+});
+
+describe("the version of the lawyer's extension, and its lookups alone (0317)", () => {
+  const SUBMISSION = "e3170000-0000-4000-8000-0000000000aa";
+  const LOOKUP = "f3170000-0000-4000-8000-0000000000aa";
+  const SYSTEMS = [{ key: "pje-tjrj", name: "PJe do TJRJ", host: "tjrj.pje.jus.br", entry_path: "/1g/" }];
+  const linkedAt =
+    (minimum: string | null, background = true) =>
+    () => ({
+      ...linked(),
+      background,
+      minimum,
+    });
+  const call = (
+    method: "GET" | "POST",
+    path: string[],
+    version: string | null,
+    body: Record<string, unknown> | null = {},
+  ) => ({ method, path, authorization: `Bearer ${TOKEN}`, body, version });
+  const owedRows = () => [
+    {
+      submission_id: SUBMISSION,
+      system_key: "pje-tjrj",
+      case_seq: 19,
+      client: "Cliente",
+      sent_at: "2026-11-27T19:50:24Z",
+      unattended: true,
+    },
+  ];
+  const working = {
+    id: LOOKUP,
+    org_id: ORG,
+    person_id: ANA,
+    submission_id: SUBMISSION,
+    system_key: "pje-tjrj",
+    status: "working",
+    claims: 1,
+  };
+
+  it("keeps the version a call says, and nothing that is not one", async () => {
+    const service = standIn({ extension_link_of: linkedAt("0.6.0") }, { court_screen_systems: SYSTEMS });
+    await handleExtensionCall(call("GET", ["situacao"], "0.6.0", null), { service: service as never });
+    await handleExtensionCall(call("GET", ["situacao"], "0.6", null), { service: service as never });
+    expect(
+      service.called.filter((one) => one.name === "extension_link_of").map((one) => one.args.target_version),
+    ).toEqual(["0.6.0", null]);
+  });
+
+  it("answers an extension below the least version with its lists empty, never a refusal its panel reads as no network", async () => {
+    const service = standIn(
+      { extension_link_of: linkedAt("0.6.0"), filing_lookups_owed: owedRows },
+      {
+        court_screen_systems: SYSTEMS,
+        filing_batches: [
+          { id: BATCH, org_id: ORG, person_id: ANA, system_key: "pje-tjrj", way: "extension", status: "approved" },
+        ],
+        profiles: [{ id: ANA, display_name: "Ana Lima" }],
+      },
+    );
+    const old = await handleExtensionCall(call("GET", ["situacao"], null, null), { service: service as never });
+    expect(old.status).toBe(200);
+    expect(old.body).toMatchObject({
+      ok: true,
+      lawyer: "Ana Lima",
+      batches: [],
+      lookups: [],
+      outdated: true,
+      minimum: "0.6.0",
+    });
+    const below = await handleExtensionCall(call("GET", ["situacao"], "0.5.9", null), { service: service as never });
+    expect(below.body.outdated).toBe(true);
+    // Number by number: 0.10.0 is not below 0.6.0.
+    const later = await handleExtensionCall(call("GET", ["situacao"], "0.10.0", null), { service: service as never });
+    expect(later.body).toMatchObject({ outdated: false, background: true });
+    expect(later.body.lookups).toEqual([
+      {
+        submissionId: SUBMISSION,
+        system: { key: "pje-tjrj", name: "PJe do TJRJ", host: "tjrj.pje.jus.br", entry: "/1g/" },
+        caseSeq: 19,
+        client: "Cliente",
+        sentAt: "2026-11-27T19:50:24Z",
+        unattended: true,
+      },
+    ]);
+  });
+
+  it("starts no batch and no lookup for an extension below the least version, and still takes what it reports", async () => {
+    const service = standIn(
+      {
+        extension_link_of: linkedAt("0.6.0"),
+        claim_filing_batch: () => ({ claim: 1, learning: true }),
+        start_filing_lookup: () => ({ ok: true, lookup_id: LOOKUP, claim: 1 }),
+        touch_filing_lookup: () => true,
+      },
+      { filing_lookups: [working] },
+    );
+    const batch = await handleExtensionCall(call("POST", ["lotes", BATCH, "iniciar"], "0.5.0"), {
+      service: service as never,
+    });
+    expect(batch).toEqual({ status: 426, body: { ok: false, error: "extension_outdated" } });
+    const lookup = await handleExtensionCall(call("POST", ["consultas", SUBMISSION, "iniciar"], null), {
+      service: service as never,
+    });
+    expect(lookup).toEqual({ status: 426, body: { ok: false, error: "extension_outdated" } });
+    expect(service.called.map((one) => one.name)).not.toContain("claim_filing_batch");
+    expect(service.called.map((one) => one.name)).not.toContain("start_filing_lookup");
+    // A run it began before the deploy still keeps its claim and reports.
+    const kept = await handleExtensionCall(call("POST", ["consultas", LOOKUP, "manter"], null, { claim: 1 }), {
+      service: service as never,
+    });
+    expect(kept.body).toEqual({ ok: true, held: true });
+  });
+
+  it("lets the lawyer turn the lookups alone off from the panel, for the link that calls", async () => {
+    const service = standIn({
+      extension_link_of: linkedAt("0.6.0"),
+      set_extension_link_background: () => ({ ok: true, code: "off" }),
+    });
+    const off = await handleExtensionCall(call("POST", ["ligacao", "segundo-plano"], "0.6.0", { on: false }), {
+      service: service as never,
+    });
+    expect(off.body).toEqual({ ok: true, background: false });
+    expect(service.called.find((one) => one.name === "set_extension_link_background")?.args).toEqual({
+      target_link: "d2670000-0000-4000-8000-000000000001",
+      target_on: false,
+    });
+    const bad = await handleExtensionCall(call("POST", ["ligacao", "segundo-plano"], "0.6.0", { on: "sim" }), {
+      service: service as never,
+    });
+    expect(bad.status).toBe(400);
+  });
+
+  it("marks what ONE's own check refuses before a lookup's plan leaves the server, whatever the extension's version", async () => {
+    const field = (label: string, selector: string) => ({
+      kind: "button",
+      type: null,
+      id: null,
+      name: null,
+      label,
+      required: false,
+      disabled: false,
+      readOnly: false,
+      visible: true,
+      options: null,
+      optionCount: null,
+      selector,
+      index: 0,
+    });
+    const frames = [
+      {
+        system: "pje-tjrj",
+        host: "tjrj.pje.jus.br",
+        path: "/1g/",
+        title: "Painel",
+        headings: [],
+        fields: [field("Tomar ciência", "#ciencia"), field("Pesquisar", "#pesquisar")],
+        tables: [],
+      },
+    ];
+    const service = standIn(
+      {
+        extension_link_of: linkedAt("0.6.0"),
+        filing_lookup_to_find: () => ({
+          lookup_id: LOOKUP,
+          claim: 1,
+          submission_id: SUBMISSION,
+          system_key: "pje-tjrj",
+          case_seq: 19,
+          kind: "juizado",
+          court: "TJRJ",
+          court_state: "RJ",
+          cnj_segment: "8",
+          cnj_code: "19",
+          comarca: "Rio de Janeiro",
+          sent_at: "2026-11-27T19:50:24Z",
+          claimants: [{ name: "Cliente Um de Teste", cpf: "52998224725" }],
+          defendant: { name: "COMPANHIA AEREA DE TESTE SA", airline: "ZZ" },
+          lawyer: { uf: "RJ", number: "31701" },
+        }),
+      },
+      { filing_lookups: [working], court_screen_systems: SYSTEMS, ai_runs: [] },
+    );
+    const answer = await handleExtensionCall(
+      call("POST", ["consultas", LOOKUP, "tela"], "0.6.0", { claim: 1, screen: frames, done: [], path: [] }),
+      {
+        service: service as never,
+        lookupPlanner: () => async () => ({
+          tela: { tipo: "outra", titulo: "Painel" },
+          acoes: [
+            { fazer: "clicar", alvo: "0|#ciencia|0" },
+            { fazer: "clicar", alvo: "0|#pesquisar|0" },
+          ],
+          pronto: false,
+          pergunta: "",
+        }),
+      } as never,
+    );
+    expect(answer.status).toBe(200);
+    expect((answer.body.plan as { acoes: unknown[] }).acoes).toEqual([
+      { fazer: "clicar", alvo: "0|#ciencia|0", recusa: "never_in_lookup" },
+      { fazer: "clicar", alvo: "0|#pesquisar|0" },
     ]);
   });
 });

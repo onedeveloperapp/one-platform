@@ -168,6 +168,11 @@ const ptBR = {
     body: `${what} está pronta para o ${system}, onde você ainda não escolheu como o ONE protocola por você. Escolha no próprio caso, e o ONE protocola assim que você aprovar o lote.`,
   }),
 
+  filingLookupAsk: (what: string, system: string, step: string): BellText => ({
+    title: "O ONE precisa conferir uma ação no tribunal",
+    body: `${what} pode ter chegado ao ${system} sem o ONE ler a resposta. ${step} Nada dela é enviado de novo antes disso.`,
+  }),
+
   filingBatchStopped: (system: string): BellText => ({
     title: "O protocolo do lote parou",
     body: `O ONE parou o lote do ${system}. Em Protocolo, veja o motivo e o que fazer; o que não foi enviado volta para a fila de prontos.`,

@@ -1,3 +1,4 @@
+import type { ActExpect } from "@/lib/court-extension/act";
 import type { MappedScreen } from "@/lib/court-extension/capture";
 import type { FilingFacts } from "@/lib/court-robot/facts";
 import {
@@ -75,6 +76,11 @@ export interface ScreenDriver {
    * ("confirma?") only on a press that may send, which the lawyer's word or a trusted map allowed.
    */
   pressing?(sends: boolean): void;
+  /**
+   * Told before each action what the robot read of its element (0317): the driver acts only where the element at the
+   * target still bears those words (`act.ts`, `stillTheElement`). Absent where the driver reads no element again.
+   */
+  expecting?(expect: ActExpect | null): void;
 }
 
 export type PlanInput = {
@@ -200,8 +206,14 @@ export const OTHER_RECEIPT_QUESTION =
 /** An action after which the page may change (a list that loads another, a press, a file sent): it settles first. */
 const MOVES_PAGE: readonly PlanAction["fazer"][] = ["escolher", "clicar", "marcar", "desmarcar", "anexar"];
 
-async function act(driver: ScreenDriver, action: PlanAction, input: RunInput): Promise<string> {
+async function act(
+  driver: ScreenDriver,
+  action: PlanAction,
+  input: RunInput,
+  label: string | null | undefined,
+): Promise<string> {
   driver.pressing?.(action.envia === true);
+  driver.expecting?.(label === undefined ? null : { label });
   if (action.fazer === "esperar") {
     await driver.settle();
     return "ok";
@@ -358,6 +370,7 @@ export async function runFiling(input: RunInput): Promise<RunResult> {
       if (!asked) continue;
       const told = { ...asked };
       delete told.motivo;
+      delete told.recusa;
       const rotulo = fields.get(asked.alvo)?.label;
       doneOnScreen.push({ acao: told, resultado: problem.code, ...(rotulo ? { rotulo } : {}) });
     }
@@ -401,9 +414,10 @@ export async function runFiling(input: RunInput): Promise<RunResult> {
         }
         if (moved) break;
       }
-      const result = await act(driver, action, input);
+      const result = await act(driver, action, input, fields.get(action.alvo)?.label);
       const told = { ...action };
       delete told.motivo;
+      delete told.recusa;
       const rotulo = fields.get(action.alvo)?.label;
       doneOnScreen.push({ acao: told, resultado: result, ...(rotulo ? { rotulo } : {}) });
       if (result !== "ok") {

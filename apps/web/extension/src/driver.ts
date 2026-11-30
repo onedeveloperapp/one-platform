@@ -6,7 +6,7 @@
  */
 import type { ChromeApi } from "./chrome";
 
-import type { ActOp } from "@/lib/court-extension/act";
+import type { ActExpect, ActOp } from "@/lib/court-extension/act";
 import type { MappedScreen } from "@/lib/court-extension/capture";
 import type { Target } from "@/lib/court-robot/plan";
 import type { DriverFile, ScreenDriver } from "@/lib/court-robot/runner";
@@ -41,8 +41,12 @@ export function base64Of(bytes: Uint8Array): string {
 export function tabDriver(ext: ChromeApi, tabId: number, stopped: () => boolean): ScreenDriver {
   // The frame of each place of the last reading of the screen.
   let frameIds: number[] = [];
+  // What the robot read of the next action's element (0317): the content script acts only where it still bears it.
+  let expected: ActExpect | null = null;
 
-  async function inFrame(target: Target, op: ActOp): Promise<boolean> {
+  async function inFrame(target: Target, plain: ActOp): Promise<boolean> {
+    const op: ActOp = expected ? { ...plain, expect: expected } : plain;
+    expected = null;
     if (stopped()) return false;
     const frameId = frameIds[target.frame];
     if (frameId === undefined) return false;
@@ -58,6 +62,10 @@ export function tabDriver(ext: ChromeApi, tabId: number, stopped: () => boolean)
   }
 
   return {
+    expecting(expect) {
+      expected = expect;
+    },
+
     async capture() {
       const results = await limited(
         ext.scripting.executeScript({

@@ -10,6 +10,7 @@ import {
   QUEUE_SHOWN,
 } from "@/lib/cases/filing";
 import { type FilingSheetData, filingSheetOf } from "@/lib/cases/filing-sheet";
+import { versionBelow } from "@/lib/filing-ways/versions";
 import { isWay, type ScreenFilingFacts, type Way } from "@/lib/filing-ways/ways";
 import { pscAvailable } from "@/lib/psc/provider";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -116,7 +117,15 @@ export type FilingByOne = {
    * Absent where the filing is in no batch in course, or it could not be read.
    */
   batch?: FilingBatchState | null;
+  /**
+   * The viewer's own extension, where they are a lawyer of a lawsuit that may be at the court (0317): none linked, below
+   * the least version ONE gives work to, or ready to look the filing up. Absent for anyone else, or when unread.
+   */
+  extension?: ViewerExtension | null;
 };
+
+/** The viewer's own extension, as ONE gives it work (0317). */
+export type ViewerExtension = "none" | "outdated" | "ready";
 
 /** The batch of a filing on a court's screen, as the case reads it (0264, 0316). */
 export type FilingBatchState = {
@@ -180,6 +189,31 @@ export type FilingLookupState = {
 const LOOKUP_STATUSES = ["working", "found", "not_found", "unclear", "stopped"] as const;
 
 /** The latest lookup of each filing named (0314), by filing; a read that fails says nothing of any. */
+/** The viewer's own extension (0317): none linked, below the least version, or ready; null when unread or nobody. */
+async function viewerExtension(
+  supabase: SupabaseClient,
+  firmId: string,
+  viewerId: string | null,
+): Promise<ViewerExtension | null> {
+  if (!viewerId) return null;
+  const [links, settings] = await Promise.all([
+    supabase
+      .from("extension_links")
+      .select("version")
+      .eq("org_id", firmId)
+      .eq("user_id", viewerId)
+      .is("ended_at", null)
+      .not("linked_at", "is", null)
+      .limit(1),
+    supabase.from("platform_settings").select("value").eq("key", "extension").maybeSingle(),
+  ]);
+  if (links.error || !Array.isArray(links.data)) return null;
+  const row = (links.data as { version: string | null }[])[0];
+  if (!row) return "none";
+  const minimum = (settings.data as { value?: { minimum_version?: unknown } } | null)?.value?.minimum_version;
+  return versionBelow(row.version ?? null, typeof minimum === "string" ? minimum : null) ? "outdated" : "ready";
+}
+
 async function lookupsOf(supabase: SupabaseClient, submissionIds: string[]): Promise<Map<string, FilingLookupState>> {
   if (submissionIds.length === 0) return new Map();
   const { data, error } = await supabase
@@ -519,7 +553,8 @@ export async function loadCaseFilings(
   ]);
   // The latest lookup in the court's system of each filing that may be there (0314), and the batch in course of each
   // filing on a court's screen (0316).
-  const [lookups, batches] = await Promise.all([
+  const unknowns = [...byOne.values()].some((one) => one.submission?.status === "unknown");
+  const [lookups, batches, mine] = await Promise.all([
     lookupsOf(
       supabase,
       [...byOne.values()].flatMap((one) => (one.submission?.status === "unknown" ? [one.submission.id] : [])),
@@ -534,6 +569,8 @@ export async function loadCaseFilings(
           : [],
       ),
     ),
+    // The viewer's own extension, read only where a filing may be at the court (0317).
+    unknowns ? viewerExtension(supabase, firmId, viewerId) : Promise.resolve(null),
   ]);
   return filings.map((filing) => {
     const one = byOne.get(filing.id) ?? null;
@@ -547,6 +584,7 @@ export async function loadCaseFilings(
             screen: screens(filing),
             lookup: one.submission ? (lookups.get(one.submission.id) ?? null) : null,
             batch: one.submission ? (batches.get(one.submission.id) ?? null) : null,
+            extension: one.submission?.status === "unknown" && signs.has(filing.proceedingId) ? mine : null,
           }
         : null,
       sheet: sheets.get(filing.id) ?? null,

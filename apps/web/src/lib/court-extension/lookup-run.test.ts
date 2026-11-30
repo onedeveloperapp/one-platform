@@ -209,4 +209,23 @@ describe("the lookups of the lawyer's extension", () => {
     expect(end).toEqual({ found: 0, notFound: 0, unclear: 0, stopped: "by_lawyer" });
     expect(stops.results).toEqual([{ id: "l-a", outcome: { outcome: "stopped", error: "by_lawyer" } }]);
   });
+
+  it("with no panel open, looks up only what may go alone, and ends at once where only the lawyer can act (0317)", async () => {
+    const alone = standInApi([LOGIN, LIST]);
+    const panel = standInPanel(["continue"]);
+    const end = await runLookups({
+      api: alone.api,
+      driver: listCourt([ROW]),
+      system: SYSTEM,
+      owed: [{ ...owed("a"), unattended: true }, owed("b")],
+      panel: panel.panel,
+      every,
+      unattended: true,
+    });
+    // Nobody is asked: the lookup ends, left to the lawyer's panel, and the one not to go alone is never started.
+    expect(panel.pauses).toEqual([]);
+    expect(alone.started).toEqual(["a"]);
+    expect(end).toEqual({ found: 0, notFound: 0, unclear: 0, stopped: "unattended_login" });
+    expect(alone.results).toEqual([{ id: "l-a", outcome: { outcome: "stopped", error: "unattended_login" } }]);
+  });
 });

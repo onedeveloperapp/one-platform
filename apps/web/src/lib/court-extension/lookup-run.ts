@@ -43,6 +43,11 @@ export type LookupsRunInput = {
   panel: LookupPanel;
   /** Runs `work` every `ms` until the returned function is called: the claim of the lookup kept fresh. */
   every(ms: number, work: () => void): () => void;
+  /**
+   * With no panel open (0317): only the lookups the database lets go alone, and what only the lawyer can do ends the
+   * run at once (`unattended_<what>`) instead of waiting for them, which leaves the lookup to their panel.
+   */
+  unattended?: boolean;
 };
 
 /** How the lookups ended: how many found, not found and unclear, and why they stopped, when they stopped. */
@@ -55,6 +60,7 @@ export async function runLookups(input: LookupsRunInput): Promise<LookupsRunEnd>
   const end = { found: 0, notFound: 0, unclear: 0 };
   for (const owed of input.owed) {
     if (owed.system.key !== input.system.key) continue;
+    if (input.unattended && owed.unattended !== true) continue;
     if (input.panel.stopped()) return { ...end, stopped: "by_lawyer" };
     const started = await api.lookupStart(owed.submissionId);
     if (!started.ok) {
@@ -109,6 +115,12 @@ export async function runLookups(input: LookupsRunInput): Promise<LookupsRunEnd>
           else end.unclear += 1;
           input.panel.tell({ kind: outcome.kind, lookup });
           break;
+        }
+        // With no panel open nobody is there to do it: the lookup ends, left to the lawyer's panel (0317).
+        if (input.unattended) {
+          const why = `unattended_${outcome.kind}`;
+          await api.lookupResult(lookup.id, lookup.claim, { outcome: "stopped", error: why });
+          return { ...end, stopped: why };
         }
         // Only the lawyer can end it: they act on the court's screen, then say go on, or stop.
         const word = input.panel.stopped()

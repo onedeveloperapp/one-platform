@@ -1,12 +1,18 @@
 import "server-only";
 
 import type { MappedScreen } from "@/lib/court-extension/capture";
-import { lookupFactsOf, type LookupPlan, type LookupPlanner, type ToFind } from "@/lib/court-robot/lookup";
-import type { DoneAction, PathStep } from "@/lib/court-robot/plan";
+import {
+  checkLookupPlan,
+  lookupFactsOf,
+  type LookupPlan,
+  type LookupPlanner,
+  type ToFind,
+} from "@/lib/court-robot/lookup";
+import { type DoneAction, markRefused, type PathStep } from "@/lib/court-robot/plan";
 import { aiLookupPlanner } from "@/lib/court-robot/planner";
 import { supabaseFileStore } from "@/lib/files/store";
 import type { ExtensionLookup, ExtensionLookupOwed, ExtensionSystem } from "@/lib/filing-ways/extension-protocol";
-import { type ScreenFilingDeps, systemOf } from "@/lib/filing-ways/screen-filing";
+import { noteRefused, type ScreenFilingDeps, systemOf } from "@/lib/filing-ways/screen-filing";
 import { settleFirmNotices } from "@/lib/notices/work";
 import { takeBackFile } from "@flyee/documents/files";
 import { measureFile } from "@flyee/documents/measure";
@@ -87,6 +93,7 @@ export async function lookupsOwed(
       case_seq: number | null;
       client: string | null;
       sent_at: string | null;
+      unattended?: boolean | null;
     }[]
   ).flatMap((row) => {
     const system = systems.get(row.system_key);
@@ -98,6 +105,8 @@ export async function lookupsOwed(
             caseSeq: typeof row.case_seq === "number" ? row.case_seq : row.case_seq ? Number(row.case_seq) : null,
             client: String(row.client ?? "").trim(),
             sentAt: row.sent_at ?? null,
+            // With no panel open only where the database says it may (0317): not after two such ends in a day.
+            unattended: row.unattended === true,
           },
         ]
       : [];
@@ -205,7 +214,12 @@ export async function planLookupScreen(
     feito: input.done ?? [],
     percurso: input.path ?? [],
   });
-  return { ok: true, plan };
+  if (!plan) return { ok: true, plan };
+  // ONE's own check, before the plan leaves the server (0317): what a lookup may press and type is decided here at the
+  // deploy, whatever version the lawyer's extension is, and marked for its runner to refuse too.
+  const { problems } = checkLookupPlan(plan, input.frames, facts);
+  noteRefused(service, { orgId: lookup.org_id, subject: "filing_lookup", id: lookup.id, problems });
+  return { ok: true, plan: markRefused(plan, problems) };
 }
 
 /** The runner keeps its claim while the lawyer acts on the court's screen. */

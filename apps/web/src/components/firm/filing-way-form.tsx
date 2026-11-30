@@ -17,6 +17,7 @@ import {
   MenuItem,
   Radio,
   RadioGroup,
+  Switch,
   TextField,
   Typography,
 } from "@mui/material";
@@ -30,9 +31,12 @@ import {
   beginExtensionLink,
   endExtensionLink,
   giveCourtLogin,
+  setExtensionBackground,
   setFirmFilingWay,
   setLawyerFilingWay,
 } from "@/lib/filing-ways/actions";
+import { EXTENSION_CURRENT } from "@/lib/filing-ways/extension-version";
+import { versionBelow } from "@/lib/filing-ways/versions";
 import {
   type CourtLogin,
   type ExtensionLink,
@@ -672,10 +676,13 @@ export function ExtensionLinkBox({
   // and the extension that types it replaces the one linked before (`claim_extension_link` ends it, 0263). Before
   // 2026-11-27 a linked extension offered only "Desligar", and the owner, who had reinstalled it, found no code.
   if (link && !code) {
+    // An extension that said no version, or one below the least version, takes no batch and no lookup (0317).
+    const outdated = versionBelow(link.version ?? null, link.minimum ?? null);
+    const newer = !outdated && Boolean(link.version) && versionBelow(link.version, EXTENSION_CURRENT);
     return (
-      <Box className="flex flex-col gap-1">
+      <Box className="flex flex-col gap-2">
         <StateLine
-          tone="done"
+          tone={outdated ? "attention" : "done"}
           action={
             <Box className="flex flex-row flex-wrap gap-1">
               <Button size="small" variant="text" color="grey" onClick={() => void ask()} disabled={busy || disabled}>
@@ -694,7 +701,24 @@ export function ExtensionLinkBox({
           }
         >
           {t("filing-ways-extension-linked", { label: link.label ?? t("filing-ways-extension-unnamed") })}
+          {link.version ? ` · ${t("filing-ways-extension-version", { version: link.version })}` : ""}
         </StateLine>
+        {outdated ? (
+          <>
+            <Typography variant="body2">
+              {t("filing-ways-extension-outdated", { minimum: link.minimum ?? EXTENSION_CURRENT })}
+            </Typography>
+            <ExtensionUpdate />
+          </>
+        ) : newer ? (
+          <>
+            <Typography variant="body2" color="text.secondary">
+              {t("filing-ways-extension-newer", { current: EXTENSION_CURRENT })}
+            </Typography>
+            <ExtensionUpdate />
+          </>
+        ) : null}
+        {outdated ? null : <ExtensionAlone link={link} disabled={busy || disabled} />}
         {failure}
       </Box>
     );
@@ -732,6 +756,98 @@ export function ExtensionLinkBox({
         {t("filing-ways-extension-not-linked")}
       </StateLine>
       {failure}
+    </Box>
+  );
+}
+
+/**
+ * Whether the lawyer's extension looks up with no panel open (0317): on unless they turn it off, here or in its panel.
+ * It only searches, in a tab of its own, while they are logged in at the court's system.
+ */
+function ExtensionAlone({ link, disabled }: { link: ExtensionLink; disabled: boolean }) {
+  const t = useTranslations("product");
+  const [on, setOn] = useState(link.background !== false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function change(next: boolean) {
+    setError(null);
+    setBusy(true);
+    setOn(next);
+    try {
+      const done = await setExtensionBackground(link.id, next);
+      if (!done.ok) {
+        setOn(!next);
+        setError(t(filingErrorKey(done.code)));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Box className="flex flex-col gap-1">
+      <Box className="flex items-center gap-1">
+        <FormControlLabel
+          control={
+            <Switch
+              size="small"
+              checked={on}
+              onChange={(event) => void change(event.target.checked)}
+              disabled={busy || disabled}
+            />
+          }
+          label={<Typography variant="body2">{t("filing-ways-extension-alone")}</Typography>}
+        />
+        <InfoHint label={t("filing-ways-extension-alone-note")} />
+      </Box>
+      {error ? (
+        <Alert severity="error" className="neutral bg-background-paper/60!" onClose={() => setError(null)}>
+          {error}
+        </Alert>
+      ) : null}
+    </Box>
+  );
+}
+
+/**
+ * How a lawyer updates the extension loaded by hand (0317; one-4f, 2026-11-30): extracted in the same folder over its
+ * files, since a new folder ("one-extensao (1)", Windows' own) is another extension with no link, both injecting into
+ * the court's screens; then reloaded on its card, since Chrome reads it again only then or when it restarts.
+ */
+function ExtensionUpdate() {
+  const t = useTranslations("product");
+  const address = "chrome://extensions";
+  return (
+    <Box className="flex flex-col gap-2">
+      <Box className="flex flex-wrap items-center justify-between gap-2">
+        <Typography variant="body2" component="h4" className="font-semibold">
+          {t("filing-ways-extension-update-title")}
+        </Typography>
+        <Button size="small" variant="outlined" href={EXTENSION_DOWNLOAD} download="one-extensao.zip">
+          {t("filing-ways-extension-install-download")}
+        </Button>
+      </Box>
+      <Box component="ol" className="m-0 flex list-decimal flex-col gap-1 pl-5">
+        <Typography component="li" variant="body2">
+          {t("filing-ways-extension-update-step-1")}
+        </Typography>
+        <Typography component="li" variant="body2">
+          {t("filing-ways-extension-install-step-2")}
+          <Box component="span" className="ml-1 inline-flex items-center gap-0.5 align-middle">
+            <Box component="code" className="bg-grey-50 rounded px-1.5 py-0.5 text-sm">
+              {address}
+            </Box>
+            <CopyButton text={address} label={t("filing-ways-extension-install-address")} />
+          </Box>
+        </Typography>
+        <Typography component="li" variant="body2">
+          {t("filing-ways-extension-update-step-3")}
+        </Typography>
+        <Typography component="li" variant="body2">
+          {t("filing-ways-extension-update-step-4")}
+        </Typography>
+      </Box>
     </Box>
   );
 }

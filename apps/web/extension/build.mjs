@@ -22,6 +22,8 @@ if (one.protocol !== "https:" && one.hostname !== "localhost" && one.hostname !=
   throw new Error(`ONE's address must be https: ${one.href}`);
 }
 
+const manifest = JSON.parse(readFileSync(path.join(here, "manifest.json"), "utf8"));
+
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
@@ -37,12 +39,12 @@ await build({
   platform: "browser",
   target: "chrome120",
   tsconfig: path.join(web, "tsconfig.json"),
-  define: { __ONE_URL__: JSON.stringify(one.origin) },
+  // The version each call says to ONE (0317) is the manifest's own.
+  define: { __ONE_URL__: JSON.stringify(one.origin), __ONE_VERSION__: JSON.stringify(manifest.version) },
   legalComments: "none",
   logLevel: "warning",
 });
 
-const manifest = JSON.parse(readFileSync(path.join(here, "manifest.json"), "utf8"));
 manifest.host_permissions = [...manifest.host_permissions, `${one.origin}/*`];
 writeFileSync(path.join(out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 copyFileSync(path.join(here, "panel.html"), path.join(out, "panel.html"));

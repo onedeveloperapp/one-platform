@@ -4,6 +4,7 @@ import type { LearnedStep } from "@/lib/court-robot/map";
 import type { DoneAction, PathStep, ScreenPlan } from "@/lib/court-robot/plan";
 import {
   EXTENSION_API,
+  EXTENSION_VERSION_HEADER,
   type ExtensionFiling,
   type ExtensionFilingState,
   type ExtensionLinked,
@@ -81,6 +82,11 @@ export type OneLookupApi = {
   lookupResult(lookupId: string, claim: number, outcome: ExtensionLookupOutcome): Promise<OneAnswer<{ code: string }>>;
 };
 
+/** What the lawyer says of their extension from its panel (0317): whether it looks up with no panel open. */
+export type OneLinkApi = {
+  setBackground(on: boolean): Promise<OneAnswer<{ background: boolean }>>;
+};
+
 type Fetch = (
   url: string,
   init: { method: string; headers: Record<string, string>; body?: string },
@@ -89,12 +95,21 @@ type Fetch = (
   json(): Promise<unknown>;
 }>;
 
-/** ONE's calls from the extension, at ONE's address, with the token it holds (null before it is linked). */
-export function oneApi(base: string, token: () => string | null, fetcher: Fetch): OneApi & OneLookupApi {
+/**
+ * ONE's calls from the extension, at ONE's address, with the token it holds (null before it is linked) and, from
+ * version 0.6.0, the version of the extension in each call (0317).
+ */
+export function oneApi(
+  base: string,
+  token: () => string | null,
+  fetcher: Fetch,
+  version: string | null = null,
+): OneApi & OneLookupApi & OneLinkApi {
   const root = `${base.replace(/\/+$/, "")}${EXTENSION_API}`;
 
   async function call<T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>): Promise<OneAnswer<T>> {
     const headers: Record<string, string> = { Accept: "application/json" };
+    if (version) headers[EXTENSION_VERSION_HEADER] = version;
     const held = token();
     if (held) headers.Authorization = `Bearer ${held}`;
     if (body) headers["Content-Type"] = "application/json";
@@ -140,5 +155,6 @@ export function oneApi(base: string, token: () => string | null, fetcher: Fetch)
       call("POST", `consultas/${lookupId}/tela`, { claim, screen, done, path }),
     lookupKeep: (lookupId, claim) => call("POST", `consultas/${lookupId}/manter`, { claim }),
     lookupResult: (lookupId, claim, outcome) => call("POST", `consultas/${lookupId}/resultado`, { claim, ...outcome }),
+    setBackground: (on) => call("POST", "ligacao/segundo-plano", { on }),
   };
 }

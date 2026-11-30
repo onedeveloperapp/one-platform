@@ -19,6 +19,12 @@ export type PlanAction = {
   /** The action sends something to the court ("Confirmar ajuizamento"). */
   envia?: boolean;
   motivo?: string;
+  /**
+   * ONE's server refused the action before the plan left it, with why (0317): every runner refuses it as its own check
+   * would, whatever its own check says, so a check made stricter reaches every extension at the deploy. Never the AI's:
+   * `readPlan` takes no such key from a model's answer.
+   */
+  recusa?: string;
 };
 
 export type ScreenPlan = {
@@ -265,6 +271,13 @@ export function checkPlan(
   const problems: PlanProblem[] = [];
   const actions: PlanAction[] = [];
   plan.acoes.forEach((asked, index) => {
+    // Refused by ONE's server before the plan left it (0317): refused here too, with its why.
+    if (typeof asked.recusa === "string" && asked.recusa) {
+      return problems.push({
+        action: index,
+        code: /^[a-z][a-z_]{2,40}$/.test(asked.recusa) ? asked.recusa : "refused",
+      });
+    }
     if (asked.fazer === "esperar") {
       actions.push(asked);
       return;
@@ -321,6 +334,23 @@ export function checkPlan(
     actions.push(sends ? { ...action, envia: true } : action);
   });
   return { actions, problems };
+}
+
+/**
+ * A plan as ONE's server hands it to a runner (0317): each action its own check refused marked with why (`recusa`),
+ * never taken out, so the runner refuses it as it refuses what its own check finds (the screen read again, the why in
+ * `feito` for the AI) and the plan's other actions keep their places. Pure.
+ */
+export function markRefused<Plan extends { acoes: PlanAction[] }>(plan: Plan, problems: readonly PlanProblem[]): Plan {
+  if (problems.length === 0) return plan;
+  const why = new Map(problems.map((problem) => [problem.action, problem.code]));
+  return {
+    ...plan,
+    acoes: plan.acoes.map((action, index) => {
+      const code = why.get(index);
+      return code ? { ...action, recusa: code } : action;
+    }),
+  };
 }
 
 /** The lawsuit's number a court's receipt shows, read in ONE's own code from the page's text: never by the model. */

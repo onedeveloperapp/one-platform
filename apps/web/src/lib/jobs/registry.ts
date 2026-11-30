@@ -23,6 +23,7 @@ import { deadlineSweeps } from "@/lib/deadlines/jobs";
 import { fileCopySweeps } from "@/lib/files/copy-work";
 import { fileSweeps } from "@/lib/files/jobs";
 import { filingAccessSweeps } from "@/lib/filing-ways/access-asks-work";
+import { filingLookupAskSweeps } from "@/lib/filing-ways/lookup-asks-work";
 import { financeSweeps } from "@/lib/finance/jobs";
 import { moneySweeps } from "@/lib/finance/money-work";
 import { personalitySweeps } from "@/lib/firm/personality-work";
@@ -58,6 +59,7 @@ export const SWEEPS: readonly Sweep[] = [
   ...caseSweeps,
   ...filingWaitsSweeps,
   ...filingAccessSweeps,
+  ...filingLookupAskSweeps,
   ...pieceSweeps,
   ...marketSweeps,
   ...noticeSweeps,

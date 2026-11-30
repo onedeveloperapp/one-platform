@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { handleExtensionCall } from "@/lib/filing-ways/extension-api";
+import { EXTENSION_VERSION_HEADER } from "@/lib/filing-ways/extension-protocol";
 import { createServiceClient } from "@flyee/auth/service";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +47,13 @@ async function answer(request: Request, method: "GET" | "POST", params: Promise<
   }
   try {
     const result = await handleExtensionCall(
-      { method, path, authorization: request.headers.get("authorization"), body },
+      {
+        method,
+        path,
+        authorization: request.headers.get("authorization"),
+        body,
+        version: request.headers.get(EXTENSION_VERSION_HEADER),
+      },
       { service },
     );
     return NextResponse.json(result.body, { status: result.status, headers: NO_STORE });

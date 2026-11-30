@@ -163,6 +163,24 @@ export async function endExtensionLink(linkId: string): Promise<WayActionResult>
   return answer.ok ? { ok: true, code: String(answer.code) } : { ok: false, code: String(answer.code ?? "failed") };
 }
 
+/**
+ * The lawyer turns their extension's lookups with no panel open off or on (0317): their own link alone, recorded as
+ * theirs by the database.
+ */
+export async function setExtensionBackground(linkId: string, on: boolean): Promise<WayActionResult> {
+  if (!UUID.test(linkId) || typeof on !== "boolean") return { ok: false, code: "invalid_data" };
+  const context = await getMemberContext();
+  if (!context?.firm) return { ok: false, code: "not_authorized" };
+  const { data, error } = await context.supabase.rpc("set_extension_link_background", {
+    target_link: linkId,
+    target_on: on,
+  });
+  if (error) return { ok: false, code: raisedCode(error.message) };
+  const answer = answerOf(data);
+  revalidate();
+  return answer.ok ? { ok: true, code: String(answer.code) } : { ok: false, code: String(answer.code ?? "failed") };
+}
+
 /** The lawyer approves a batch: packages of lawsuits they sign, at one system, by their way there. */
 export async function approveFilingBatch(
   system: string,

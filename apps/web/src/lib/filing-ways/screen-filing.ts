@@ -9,13 +9,21 @@ import {
   type TpuCodes,
   tpuCodesOf,
 } from "@/lib/court-robot/facts";
-import type { DoneAction, PathStep, ScreenPlan } from "@/lib/court-robot/plan";
+import {
+  checkPlan,
+  type DoneAction,
+  markRefused,
+  type PathStep,
+  type PlanProblem,
+  type ScreenPlan,
+} from "@/lib/court-robot/plan";
 import { aiScreenPlanner } from "@/lib/court-robot/planner";
 import type { ScreenPlanner } from "@/lib/court-robot/runner";
 import { FIRM_FILES_BUCKET } from "@/lib/files/bucket";
 import { supabaseFileStore } from "@/lib/files/store";
 import type { ExtensionFile, ExtensionFiling, ExtensionSystem } from "@/lib/filing-ways/extension-protocol";
 import { settleFirmNotices } from "@/lib/notices/work";
+import { logAuditEvent } from "@flyee/audit";
 import { takeBackFile } from "@flyee/documents/files";
 import { measureFile } from "@flyee/documents/measure";
 import { renderTextPdf, type TextBlock } from "@flyee/documents/text-pdf";
@@ -291,7 +299,35 @@ export async function planScreen(
     feito: input.done ?? [],
     percurso: input.path ?? [],
   });
-  return { ok: true, plan };
+  if (!plan) return { ok: true, plan };
+  // ONE's own check, before the plan leaves the server (0317): what it refuses is marked for every runner.
+  const { problems } = checkPlan(plan, input.frames, facts);
+  noteRefused(service, { orgId: filing.org_id, subject: "filing_submission", id: filing.id, problems });
+  return { ok: true, plan: markRefused(plan, problems) };
+}
+
+/**
+ * What ONE's server refused of a plan before it left (0317), kept with the codes alone, for a lookup or a filing to be
+ * told apart later from what the runner's own check refused. Never waits on it, nor fails for it.
+ */
+export function noteRefused(
+  service: SupabaseClient,
+  input: {
+    orgId: string;
+    subject: "filing_submission" | "filing_lookup";
+    id: string;
+    problems: readonly PlanProblem[];
+  },
+): void {
+  if (input.problems.length === 0) return;
+  void logAuditEvent(service, {
+    orgId: input.orgId,
+    actorId: null,
+    action: "filing_plan.refused",
+    entityType: input.subject,
+    entityId: input.id,
+    metadata: { codes: input.problems.map((problem) => problem.code) },
+  }).catch(() => undefined);
 }
 
 /**

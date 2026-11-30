@@ -50,7 +50,19 @@ export function linkCodeOf(raw: unknown): string | null {
 
 // ---------- What each call answers ----------
 
-export type ExtensionSystem = { key: string; name: string; host: string };
+/**
+ * A court's system as the extension knows it: its key, its name, its host and, where ONE may look up there with no
+ * panel open, the address a tab of ONE's own opens at once the lawyer's tab there is logged in (0317; none, none).
+ */
+export type ExtensionSystem = { key: string; name: string; host: string; entry?: string | null };
+
+/**
+ * The header each call of the extension says its version in (`manifest.json`, from version 0.6.0): ONE gives no batch
+ * and no lookup to an extension below the least version it gives work to, nor to one that says none (0317).
+ */
+export const EXTENSION_VERSION_HEADER = "X-One-Extensao";
+
+export { versionBelow, versionParts } from "@/lib/filing-ways/versions";
 
 export type ExtensionBatch = {
   id: string;
@@ -74,6 +86,8 @@ export type ExtensionLookupOwed = {
   /** Who the lawsuit is for, as the panel names it: the first claimant's first name. */
   client: string;
   sentAt: string | null;
+  /** Whether the extension may look it up with no panel open (0317): not after two such lookups ended in a day. */
+  unattended?: boolean;
 };
 
 /**
@@ -85,6 +99,14 @@ export type ExtensionSituation = {
   firm: string;
   batches: ExtensionBatch[];
   lookups?: ExtensionLookupOwed[];
+  /**
+   * From 0317: the extension is below the least version ONE gives work to (its lists then come empty), that version,
+   * the one ONE hands out now, and whether the lawyer lets it look up with no panel open.
+   */
+  outdated?: boolean;
+  minimum?: string | null;
+  current?: string;
+  background?: boolean;
 };
 
 /** A lookup the extension holds under its claim, with what it looks for (the values only its own code types). */
@@ -162,6 +184,8 @@ export const REFUSAL_STATUS: Record<string, number> = {
   interrupted: 409,
   not_working: 409,
   too_many_screens: 429,
+  // An extension below the least version ONE gives work to (0317).
+  extension_outdated: 426,
   unavailable: 503,
 };
 

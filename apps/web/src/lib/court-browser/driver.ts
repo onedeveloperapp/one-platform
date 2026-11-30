@@ -2,7 +2,7 @@ import type { Dialog, Frame, Page } from "playwright-core";
 
 import { TARGET_MARK } from "@/lib/court-browser/marks";
 import { courtDomainOf, type SignInState } from "@/lib/court-browser/sign-in-page";
-import type { ActOp } from "@/lib/court-extension/act";
+import type { ActExpect, ActOp } from "@/lib/court-extension/act";
 import type { MappedScreen } from "@/lib/court-extension/capture";
 import type { Target } from "@/lib/court-robot/plan";
 import type { DriverFile, ScreenDriver } from "@/lib/court-robot/runner";
@@ -64,6 +64,8 @@ export function pageDriver(page: Page, systemHost: string): PageDriver {
   // The frame of each place of the last reading of the screen.
   let frames: Frame[] = [];
   let sends = false;
+  // What the robot read of the next action's element (0317): the page script acts only where it still bears it.
+  let expected: ActExpect | null = null;
   const answered = { yes: 0, no: 0 };
 
   const onDialog = (dialog: Dialog) => {
@@ -74,7 +76,9 @@ export function pageDriver(page: Page, systemHost: string): PageDriver {
   };
   page.on("dialog", onDialog);
 
-  async function inFrame(target: Target, op: ActOp): Promise<boolean> {
+  async function inFrame(target: Target, plain: ActOp): Promise<boolean> {
+    const op: ActOp = expected ? { ...plain, expect: expected } : plain;
+    expected = null;
     const frame = frames[target.frame];
     if (!frame || frame.isDetached()) return false;
     try {
@@ -185,6 +189,10 @@ export function pageDriver(page: Page, systemHost: string): PageDriver {
       if (!state) return false;
       // A court's sign-in on the screen, or the court's code asked away from the system's own pages.
       return state.kind === "form" || (hostOf(main.url()) !== systemHost && state.kind !== "in");
+    },
+
+    expecting(expect: ActExpect | null) {
+      expected = expect;
     },
 
     pressing(may: boolean) {

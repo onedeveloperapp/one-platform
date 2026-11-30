@@ -51,6 +51,7 @@ describe("the platform's sweeps (2026-11-04)", () => {
         "files-copy",
         "files-upkeep",
         "filing-access",
+        "filing-lookup-asks",
         "filing-packages",
         "filing-submissions",
         "filing-waits",

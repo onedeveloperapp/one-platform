@@ -100,7 +100,11 @@ describe("the card of a lawsuit the court took", () => {
 
 describe("the card of a lawsuit that may be at the court, and its lookup there (0314)", () => {
   /** A filing of the lawyer's extension sent with no answer read, its lookup as given, at a system of the extension. */
-  const unknownOf = (lookup: { status: string; at: string } | null, ways: string[] = ["extension"]) =>
+  const unknownOf = (
+    lookup: { status: string; at: string } | null,
+    ways: string[] = ["extension"],
+    extension: "none" | "outdated" | "ready" | null = null,
+  ) =>
     ({
       status: "ready",
       blocker: null,
@@ -112,6 +116,7 @@ describe("the card of a lawsuit that may be at the court, and its lookup there (
         mode: "auto",
         screen: { key: "pje-tjrj", name: "PJe do TJRJ", ways, firmWay: "extension", lawyers: [], viewerId: null },
         lookup,
+        extension,
         submission: {
           id: "s1",
           status: "unknown",
@@ -137,9 +142,7 @@ describe("the card of a lawsuit that may be at the court, and its lookup there (
 
   it("says ONE looks it up with the extension's panel open, and then what it found", () => {
     render(<Card filing={unknownOf(null)} />);
-    expect(
-      screen.getByText(/Com o painel da extensão do ONE aberto no PJe do TJRJ, o ONE procura esta ação lá/),
-    ).toBeTruthy();
+    expect(screen.getByText(/O ONE procura esta ação no PJe do TJRJ quando um advogado da ação entra lá/)).toBeTruthy();
     cleanup();
     render(<Card filing={unknownOf({ status: "working", at: "2026-11-29T13:00:00Z" })} />);
     expect(screen.getByText(/O ONE está procurando esta ação no PJe do TJRJ\./)).toBeTruthy();
@@ -159,6 +162,19 @@ describe("the card of a lawsuit that may be at the court, and its lookup there (
 
   it("says nothing of a lookup where the system has no extension", () => {
     render(<Card filing={unknownOf(null, ["browser"])} />);
-    expect(screen.queryByText(/painel da extensão/)).toBeNull();
+    expect(screen.queryByText(/procura esta ação/)).toBeNull();
+  });
+
+  it("tells the lawyer of the lawsuit what their own extension needs to look it up, or that it will (0317)", () => {
+    render(<Card filing={unknownOf(null, ["extension"], "none")} />);
+    expect(
+      screen.getByText(/Instale e ligue a extensão do ONE, em Configurações, Protocolo nos tribunais/),
+    ).toBeTruthy();
+    cleanup();
+    render(<Card filing={unknownOf(null, ["extension"], "outdated")} />);
+    expect(screen.getByText(/Sua extensão do ONE está desatualizada e não recebe mais procuras/)).toBeTruthy();
+    cleanup();
+    render(<Card filing={unknownOf(null, ["extension"], "ready")} />);
+    expect(screen.getByText(/Sua extensão do ONE procura esta ação no PJe do TJRJ quando você entra lá/)).toBeTruthy();
   });
 });

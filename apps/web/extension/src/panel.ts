@@ -10,6 +10,7 @@
 import { chromeApi, type ChromeTab } from "./chrome";
 import { tabDriver } from "./driver";
 
+import { WORK_LOCK } from "@/lib/court-extension/background-lookups";
 import { type BatchRunEnd, runBatch, type RunPanel } from "@/lib/court-extension/batch-run";
 import { COURT_SYSTEMS, courtSystemNames, courtSystemOf } from "@/lib/court-extension/capture";
 import { type LookupPanel, type LookupsRunEnd, runLookups } from "@/lib/court-extension/lookup-run";
@@ -20,11 +21,13 @@ import type {
   ExtensionFiling,
   ExtensionLookup,
   ExtensionLookupOwed,
+  ExtensionSituation,
   ExtensionSystem,
 } from "@/lib/filing-ways/extension-protocol";
 
-/** ONE's address, written by `build.mjs`. */
+/** ONE's address and this extension's version, written by `build.mjs`. */
 declare const __ONE_URL__: string;
+declare const __ONE_VERSION__: string;
 
 const ext = chromeApi();
 
@@ -35,6 +38,7 @@ const api = oneApi(
   __ONE_URL__,
   () => link?.token ?? null,
   (url, init) => fetch(url, init),
+  __ONE_VERSION__,
 );
 
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -160,10 +164,14 @@ async function loadHome(said = "") {
   }
   const { lawyer, firm, batches } = answer.value;
   element("home-who").textContent = `Ligada a ${[lawyer, firm].filter(Boolean).join(" · ")}`;
+  showVersion(answer.value);
+  await showAlone(answer.value);
   showLookups(answer.value.lookups ?? []);
   const list = element("home-batches");
   list.replaceChildren();
-  if (batches.length === 0) {
+  if (answer.value.outdated === true) {
+    // The lists come empty to an extension below the least version: the box above says why.
+  } else if (batches.length === 0) {
     const empty = document.createElement("p");
     empty.textContent =
       "Nenhum lote para protocolar. Aprove os pacotes prontos em ONE, em Protocolo, e eles aparecem aqui.";
@@ -174,6 +182,99 @@ async function loadHome(said = "") {
   element("home-said").textContent = said;
   show("home");
   await lookUpOnOpening(answer.value.lookups ?? []);
+}
+
+// ---------- Its version, and the lookups alone (version 0.6, 0317) ----------
+
+/**
+ * The version of this extension, and the box that says how to update it when ONE gives it no more work: extracted in
+ * the same folder over its files (a new folder is another extension, with no link), then reloaded on its card in
+ * chrome://extensions (Chrome reads an extension loaded by hand again only then, or when it restarts).
+ */
+function showVersion(situation: ExtensionSituation) {
+  const current = situation.current ?? null;
+  element("home-version").textContent =
+    `Versão ${__ONE_VERSION__}` +
+    (current && current !== __ONE_VERSION__ && situation.outdated !== true
+      ? ` · a versão ${current} já está em ONE`
+      : "");
+  const box = element("home-outdated");
+  box.hidden = situation.outdated !== true;
+  if (situation.outdated !== true) return;
+  element("home-outdated-title").textContent = `Esta extensão está desatualizada (versão ${__ONE_VERSION__}).`;
+  element("home-outdated-text").textContent =
+    `O ONE só entrega lotes e procuras à versão ${situation.minimum ?? current ?? "nova"} ou mais nova. ` +
+    `Baixe a versão ${current ?? "nova"} em ONE, em Configurações, Protocolo nos tribunais. Extraia o arquivo na mesma ` +
+    "pasta da primeira vez, substituindo os arquivos, e aperte o botão de recarregar no cartão da extensão, em " +
+    "chrome://extensions. A ligação com a sua conta continua.";
+}
+
+/** What the last lookup alone came to, as the background keeps it. */
+type AloneLast = {
+  at?: string;
+  system?: string;
+  found?: number;
+  notFound?: number;
+  unclear?: number;
+  stopped?: string | null;
+};
+
+const momentBr = (iso: string) =>
+  new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+
+const ALONE_ON = "O ONE procura sozinho quando há uma ação para conferir e você está logado no sistema do tribunal.";
+const ALONE_OFF = "Desligada: o ONE só procura quando você abre este painel no sistema do tribunal.";
+
+/** The lawyer's choice of the lookups alone, and the last one, said beside it. */
+async function showAlone(situation: ExtensionSituation) {
+  element("home-alone").hidden = situation.outdated === true || typeof situation.background !== "boolean";
+  element<HTMLInputElement>("home-alone-on").checked = situation.background !== false;
+  const last = (await ext.storage.local.get("oneBackgroundLast"))["oneBackgroundLast"] as AloneLast | undefined;
+  if (situation.background === false || !last?.at || !last.system) {
+    element("home-alone-last").textContent = situation.background === false ? ALONE_OFF : ALONE_ON;
+    return;
+  }
+  const what = [
+    last.found ? plural(last.found, "ação encontrada", "ações encontradas") : "",
+    last.notFound ? plural(last.notFound, "ação não apareceu", "ações não apareceram") : "",
+    last.unclear
+      ? plural(last.unclear, "ação com mais de um processo parecido", "ações com mais de um processo parecido")
+      : "",
+    last.stopped ? "parou antes do fim, e o que falta espera este painel" : "",
+  ].filter(Boolean);
+  element("home-alone-last").textContent =
+    `Última procura sozinha em ${momentBr(last.at)}, no ${last.system}: ${what.join(", ") || "nada para conferir"}.`;
+}
+
+element("home-alone-on").addEventListener("change", async () => {
+  const box = element<HTMLInputElement>("home-alone-on");
+  const on = box.checked;
+  box.disabled = true;
+  const answer = await api.setBackground(on);
+  box.disabled = false;
+  if (!answer.ok) {
+    box.checked = !on;
+    element("home-said").textContent = "Não deu para guardar a sua escolha agora. Confira sua conexão e tente de novo.";
+    return;
+  }
+  element("home-alone-last").textContent = on ? ALONE_ON : ALONE_OFF;
+});
+
+/**
+ * One robot at a time in the lawyer's session (0317): while the background looks up alone, the panel starts nothing,
+ * and says so; the lock is let go by itself when whoever holds it ends or dies.
+ */
+async function oneAtATime(work: () => Promise<void>): Promise<void> {
+  let ran = false;
+  await navigator.locks.request(WORK_LOCK, { ifAvailable: true }, async (lock) => {
+    if (!lock) return;
+    ran = true;
+    await work();
+  });
+  if (!ran) {
+    element("home-said").textContent =
+      "O ONE está procurando uma ação sozinho no sistema do tribunal. Espere um minuto e toque de novo.";
+  }
 }
 
 // ---------- Looking up filings that may be at the court (version 0.5, 0314) ----------
@@ -258,7 +359,11 @@ function stopWords(words: string) {
   element("run-pause-stop").textContent = words;
 }
 
-async function startLookups(system: ExtensionSystem, owed: readonly ExtensionLookupOwed[]) {
+function startLookups(system: ExtensionSystem, owed: readonly ExtensionLookupOwed[]) {
+  return oneAtATime(() => lookUpNow(system, owed));
+}
+
+async function lookUpNow(system: ExtensionSystem, owed: readonly ExtensionLookupOwed[]) {
   const tab = await activeTab();
   if (!tab?.id || hostOf(tab) !== system.host) {
     element("home-said").textContent =
@@ -399,7 +504,11 @@ async function fetchFile(file: ExtensionFile) {
   }
 }
 
-async function startBatch(batch: ExtensionBatch) {
+function startBatch(batch: ExtensionBatch) {
+  return oneAtATime(() => fileNow(batch));
+}
+
+async function fileNow(batch: ExtensionBatch) {
   const tab = await activeTab();
   if (!tab?.id || hostOf(tab) !== batch.system.host) {
     element("home-said").textContent =
@@ -411,9 +520,11 @@ async function startBatch(batch: ExtensionBatch) {
     await loadHome(
       started.error === "interrupted"
         ? "Este lote parou no meio de um protocolo. Pare o lote em ONE, em Protocolo, e aprove de novo."
-        : started.error === "not_available"
-          ? "Este lote já está sendo protocolado, ou acabou. Toque em Atualizar."
-          : "Não deu para começar o lote agora. Toque em Atualizar e tente de novo.",
+        : started.error === "extension_outdated"
+          ? "Esta extensão está desatualizada. Atualize como o quadro acima explica e toque em Atualizar."
+          : started.error === "not_available"
+            ? "Este lote já está sendo protocolado, ou acabou. Toque em Atualizar."
+            : "Não deu para começar o lote agora. Toque em Atualizar e tente de novo.",
     );
     return;
   }

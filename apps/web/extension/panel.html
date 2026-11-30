@@ -86,6 +86,12 @@
         font-size: 12px;
         color: var(--muted);
       }
+      label.choice {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        color: var(--text);
+      }
       input[type="text"] {
         font: inherit;
         letter-spacing: 0.12em;
@@ -161,6 +167,10 @@
 
       <section id="view-home" hidden>
         <p id="home-who"></p>
+        <div id="home-outdated" class="box attention" hidden>
+          <p id="home-outdated-title"></p>
+          <p id="home-outdated-text" class="muted"></p>
+        </div>
         <div id="home-lookups"></div>
         <div id="home-batches"></div>
         <p id="home-said" role="status"></p>
@@ -168,6 +178,14 @@
           <button id="home-refresh" type="button">Atualizar</button>
           <button id="home-unlink" type="button">Desligar</button>
         </div>
+        <div id="home-alone" class="box" hidden>
+          <label class="choice">
+            <input id="home-alone-on" type="checkbox" />
+            <span>Procurar sozinha, numa aba própria, quando eu estiver logado no sistema do tribunal</span>
+          </label>
+          <p id="home-alone-last" class="muted"></p>
+        </div>
+        <p id="home-version" class="muted"></p>
       </section>
 
       <section id="view-run" hidden>

@@ -1,5 +1,6 @@
 import type { MappedScreen } from "@/lib/court-extension/capture";
 import type { FactDescriptor } from "@/lib/court-robot/facts";
+import { LOOKUP_TYPED, mayPressInLookup } from "@/lib/court-robot/lookup-press";
 import { sameScreen, type ScreenSignature, signatureOf } from "@/lib/court-robot/map";
 import {
   checkPlan,
@@ -26,6 +27,8 @@ import { type ScreenDriver, SIGNS } from "@/lib/court-robot/runner";
  */
 
 /** What a lookup looks for, as `filing_lookup_to_find` hands it. */
+
+export { mayPressInLookup, NEVER_IN_LOOKUP } from "@/lib/court-robot/lookup-press";
 export type ToFind = {
   lookup_id: string;
   claim: number;
@@ -168,100 +171,6 @@ export function readLookupPlan(output: unknown): LookupPlan | null {
   };
 }
 
-/** Words compared with no accents and no case, as the courts' screens and ONE's records are. */
-const plainWords = (text: string): string[] =>
-  text
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .split(" ")
-    .filter(Boolean);
-
-/**
- * The only words a lookup presses (one-4f's review of 2026-11-29): the system's menu, its search of lawsuits and the
- * pages of the list. Every word of what is pressed must be one of these, or a page's number; anything else, a press
- * with no words included, is the lawyer's. A list of what never to press let "Tomar ciência", "Responder" and
- * "Reenviar" through: in the PJe, opening an act among the "Expedientes", or its ciência, records the lawyer's ciência
- * and starts a deadline in their name (Lei 11.419/2006, art. 5º, § 1º), which nothing undoes.
- */
-const MAY_PRESS = new Set([
-  "menu",
-  "abrir",
-  "fechar",
-  "processo",
-  "processos",
-  "processual",
-  "processuais",
-  "pesquisar",
-  "pesquisa",
-  "pesquisas",
-  "consultar",
-  "consulta",
-  "consultas",
-  "buscar",
-  "busca",
-  "localizar",
-  "procurar",
-  "filtrar",
-  "filtro",
-  "filtros",
-  "limpar",
-  "avancada",
-  "avancado",
-  "de",
-  "do",
-  "da",
-  "dos",
-  "das",
-  "e",
-  "a",
-  "para",
-  "proxima",
-  "proximo",
-  "anterior",
-  "primeira",
-  "primeiro",
-  "ultima",
-  "ultimo",
-  "pagina",
-  "paginas",
-  "ver",
-  "mais",
-  "icone",
-  "lupa",
-  "seta",
-  "direita",
-  "esquerda",
-]);
-
-/** A page of the court's list by its arrows alone ("»", "›"). */
-const PAGE_ARROWS = /^[\s»«›‹<>]+$/;
-
-/**
- * The stems of what a lookup never presses, read on the field's own words with no accents, wherever they fall in a
- * word ("Reenviar"): the net under `MAY_PRESS`. What sends, protocols, petitions, signs, joins, distributes, finishes,
- * forwards or transmits; what opens a lawsuit or a draft ("Novo processo", the PJe's "Não protocolado"); what takes
- * notice of an act or answers it (ciência, expedientes, intimações, "Responder"); what asks the court anything
- * ("Solicitar habilitação", "Incluir no push"); what saves, records, accepts, deletes, cancels or confirms.
- */
-export const NEVER_IN_LOOKUP =
-  /(protocol|peticion|assin|junt|envi|finaliz|distribu|ajuiz|novo processo|rascunh|habilit|solicit|push|inclu|salv|exclu|remov|apag|cancel|confirm|cienc|cient|expedient|intima|cita[cç]|teor|respond|encaminh|transmit|conclu|grav|registr|aceit|visualiz)/;
-
-/** Whether a lookup may press what bears these words: all of them the menu's, the search's or the list's pages'. */
-export function mayPressInLookup(label: string | null | undefined): boolean {
-  const text = String(label ?? "").trim();
-  if (!text) return false;
-  if (PAGE_ARROWS.test(text)) return true;
-  const words = plainWords(text);
-  if (words.length === 0 || NEVER_IN_LOOKUP.test(words.join(" "))) return false;
-  return words.every((word) => MAY_PRESS.has(word) || /^\d{1,3}$/.test(word));
-}
-
-/** A field a lookup may type in: a text field of the search, never a box, a list, a file or a button. */
-const TYPED = new Set(["text", "search", "tel", "number", "date", "email", null]);
-
 /**
  * Checks a plan of the lookup against the screen and its facts, action by action, as the filing's plans are checked
  * (`checkPlan`: every target on the screen, every fact the lookup's, nothing typed in a field of a login or a code).
@@ -291,7 +200,7 @@ export function checkLookupPlan(
     const field = fields.get(action.alvo);
     const allowed =
       action.fazer === "preencher"
-        ? (field?.kind === "input" || field?.kind === "textarea") && TYPED.has(field.type ?? null)
+        ? (field?.kind === "input" || field?.kind === "textarea") && LOOKUP_TYPED.has(field.type ?? null)
         : action.fazer === "clicar" &&
           action.envia !== true &&
           !SIGNS.test(field?.label ?? "") &&
@@ -440,8 +349,15 @@ const DONE_SHOWN_MOST = 40;
 const actionKey = (action: PlanAction): string =>
   [action.fazer, action.alvo, action.fato ?? "", action.opcao ?? ""].join("|");
 
-async function act(driver: ScreenDriver, action: PlanAction, values: Record<string, string>): Promise<string> {
+async function act(
+  driver: ScreenDriver,
+  action: PlanAction,
+  values: Record<string, string>,
+  label: string | null | undefined,
+): Promise<string> {
   driver.pressing?.(false);
+  // The element read again right before it is pressed or typed in, with a lookup's own rules (0317).
+  driver.expecting?.(label === undefined ? null : { label, lookup: true });
   if (action.fazer === "esperar") {
     await driver.settle();
     return "ok";
@@ -557,6 +473,7 @@ export async function runLookup(input: LookupRunInput): Promise<LookupRunResult>
       if (!asked) continue;
       const told = { ...asked };
       delete told.motivo;
+      delete told.recusa;
       const rotulo = fields.get(asked.alvo)?.label;
       doneOnScreen.push({ acao: told, resultado: problem.code, ...(rotulo ? { rotulo } : {}) });
     }
@@ -568,9 +485,10 @@ export async function runLookup(input: LookupRunInput): Promise<LookupRunResult>
 
     let progressed = false;
     for (const action of actions) {
-      const result = await act(driver, action, facts.values);
+      const result = await act(driver, action, facts.values, fields.get(action.alvo)?.label);
       const told = { ...action };
       delete told.motivo;
+      delete told.recusa;
       const rotulo = fields.get(action.alvo)?.label;
       doneOnScreen.push({ acao: told, resultado: result, ...(rotulo ? { rotulo } : {}) });
       if (result !== "ok") break;

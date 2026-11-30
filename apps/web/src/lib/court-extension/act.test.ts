@@ -6,7 +6,9 @@ import {
   frameRows,
   frameText,
   lineByWords,
+  pageSignedOut,
   plainWords,
+  stillTheElement,
   targetIn,
   watchChanges,
 } from "@/lib/court-extension/act";
@@ -206,5 +208,80 @@ describe("ONE's extension acting on a court's screen", () => {
     for (const type of ["focus", "input", "change", "blur"]) list.addEventListener(type, () => seen.push(type));
     expect(act(document, { op: "select", selector: "#selClasse", index: 0, code: "436" })).toBe(true);
     expect(seen).toEqual(["focus", "input", "change", "blur"]);
+  });
+});
+
+describe("the element read again right before ONE acts (0317)", () => {
+  const PAGE = `
+    <table id="lista"><tr>
+      <td><a href="#" id="acao">Pesquisar</a></td>
+    </tr></table>
+    <label for="txtCpf">CPF</label><input id="txtCpf" name="txtCpf" type="text">
+    <label for="selTipo">Tipo</label><select id="selTipo" name="selTipo"><option value="1">Um</option></select>
+  `;
+
+  it("acts only where the element still bears the words the robot read", () => {
+    document.body.innerHTML = PAGE;
+    let pressed = 0;
+    document.getElementById("acao")?.addEventListener("click", () => (pressed += 1));
+    const click = { op: "click" as const, selector: "#acao", index: 0 };
+    expect(act(document, { ...click, expect: { label: "Pesquisar" } })).toBe(true);
+    // The page drew itself again in the meantime: another action stands at the same place.
+    const link = document.getElementById("acao");
+    if (link) link.textContent = "Tomar ciência";
+    expect(act(document, { ...click, expect: { label: "Pesquisar" } })).toBe(false);
+    expect(pressed).toBe(1);
+    // With no expectation (ONE's own reading of a page, the diagnosis), nothing is checked.
+    expect(act(document, click)).toBe(true);
+    expect(pressed).toBe(2);
+  });
+
+  it("checks a lookup's press on the live words, and types a lookup's value in a text field alone", () => {
+    document.body.innerHTML = PAGE;
+    const link = document.getElementById("acao");
+    if (link) link.textContent = "Tomar ciência";
+    // Even read so by the robot, a press of a lookup whose live words are not the search's is refused.
+    expect(
+      act(document, { op: "click", selector: "#acao", index: 0, expect: { label: "Tomar ciência", lookup: true } }),
+    ).toBe(false);
+    expect(
+      act(document, {
+        op: "fill",
+        selector: "#txtCpf",
+        index: 0,
+        value: "52998224725",
+        expect: { label: "CPF", lookup: true },
+      }),
+    ).toBe(true);
+    expect(
+      stillTheElement(document.getElementById("selTipo") as Element, {
+        op: "select",
+        selector: "#selTipo",
+        index: 0,
+        code: "1",
+        expect: { label: "Tipo", lookup: true },
+      }),
+    ).toBe(false);
+  });
+
+  it("tells the page a field was left where the browser told no one, as in a tab in the back", () => {
+    document.body.innerHTML = PAGE;
+    const field = document.getElementById("txtCpf") as HTMLInputElement;
+    const seen: string[] = [];
+    for (const type of ["blur", "focusout"]) field.addEventListener(type, () => seen.push(type));
+    // A tab in the back: focus and blur do nothing.
+    field.focus = () => undefined;
+    field.blur = () => undefined;
+    expect(act(document, { op: "fill", selector: "#txtCpf", index: 0, value: "52998224725" })).toBe(true);
+    expect(seen).toEqual(["blur", "focusout"]);
+  });
+
+  it("knows the court's sign-in by its password, or by the words of a certificate's way in", () => {
+    document.body.innerHTML = `<form><input type="text" name="login"><input type="password" name="senha"></form>`;
+    expect(pageSignedOut(document)).toBe(true);
+    document.body.innerHTML = `<button type="button">Certificado digital</button>`;
+    expect(pageSignedOut(document)).toBe(true);
+    document.body.innerHTML = PAGE;
+    expect(pageSignedOut(document)).toBe(false);
   });
 });

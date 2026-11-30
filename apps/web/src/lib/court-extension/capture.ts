@@ -544,6 +544,14 @@ function linesOf(table: HTMLTableElement): MappedLine[] {
 }
 
 /**
+ * The words the capture gives this element now: as a field of the screen, and as an action of a table's line (0317).
+ * What ONE's robot reads again right before it acts (`act.ts`, `stillTheElement`), to act only on the element it read.
+ */
+export function liveLabels(element: Element): (string | null)[] {
+  return [mapField(element, true)?.label ?? null, lineActionLabel(element)];
+}
+
+/**
  * A field as the map keeps it, or null for what is not mapped (a hidden field, a link that is not a step). `rows`: the
  * capture of ONE's robot, which also keeps the actions of a table's rows and what each field holds now (the code
  * chosen in a list of the system's own, a box ticked, a field filled or not), never what a person wrote.

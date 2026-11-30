@@ -9,18 +9,43 @@
 //
 // Version 0.1, the diagnosis: both frames of a page mapped, the path recorded without what was typed, nothing of a
 // value, a token or a person in the file, nothing recorded once stopped; then the eproc of TJSP, whose map names it.
+//
+// Version 0.6, the lookup alone (0317): every call says the extension's version; a logged-in page of the PJe of TJRJ
+// that loads in the lawyer's tab lets the extension ask ONE, which owes a lookup there; the extension opens a tab of
+// its own in the back at the page that taught it the system's entry, presses "Consultar processos" (never "Tomar ciência" beside it), types
+// the claimant's CPF, reads the lawsuit's number on the court's list in its own code, and closes the tab, the
+// lawyer's tab never moved.
 /* global console, URL, chrome, Buffer, process */
+import { build } from "esbuild";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.join(here, "..", "package.json"));
 const { chromium } = require("playwright");
+
+// What a lookup looks for, made by ONE's own rule (`lookupFactsOf`), bundled here from the app's code.
+const factsDir = mkdtempSync(path.join(os.tmpdir(), "one-ext-facts-"));
+await build({
+  stdin: {
+    contents: 'export { lookupFactsOf } from "@/lib/court-robot/lookup";',
+    resolveDir: path.join(here, "..", "src"),
+    loader: "ts",
+  },
+  bundle: true,
+  format: "esm",
+  platform: "node",
+  tsconfig: path.join(here, "..", "tsconfig.json"),
+  outfile: path.join(factsDir, "facts.mjs"),
+  logLevel: "warning",
+});
+const { lookupFactsOf } = await import(pathToFileURL(path.join(factsDir, "facts.mjs")).href);
+rmSync(factsDir, { recursive: true, force: true });
 
 // ---------- A stand-in of ONE: the calls of the extension, kept in memory ----------
 
@@ -40,7 +65,61 @@ const FACTS = {
 };
 
 const calls = [];
-const one = { confirmed: false, handed: false, screens: [], path: null, result: null };
+const one = { confirmed: false, handed: false, screens: [], path: null, result: null, lookupsOn: false, lookup: null };
+
+// ---------- Version 0.6: a filing that may be at the PJe of TJRJ, owed a lookup there ----------
+
+// No entry named by the platform: the tab of ONE's own opens where the lawyer's own logged-in page taught it.
+const PJE = { key: "pje-tjrj", name: "PJe do TJRJ", host: "tjrj.pje.jus.br", entry: null };
+const SUBMISSION = "e3170000-0000-4000-8000-0000000000aa";
+const LOOKUP = "f3170000-0000-4000-8000-0000000000aa";
+const LOOKUP_FACTS = lookupFactsOf(
+  {
+    lookup_id: LOOKUP,
+    claim: 1,
+    submission_id: SUBMISSION,
+    system_key: "pje-tjrj",
+    case_seq: 19,
+    kind: "juizado",
+    court: "TJSP",
+    court_state: "SP",
+    cnj_segment: "8",
+    cnj_code: "26",
+    comarca: "São Paulo",
+    sent_at: "2026-11-27T19:50:24Z",
+    claimants: [{ name: "Cliente Um de Teste", cpf: "52998224725" }],
+    defendant: null,
+    lawyer: null,
+  },
+  new Date("2026-11-30T13:00:00Z"),
+);
+
+/** The AI's reading of a screen of the lookup, standing in: the menu, the search, the court's list. */
+function lookupPlan(heading) {
+  const T = (id) => `0|#${id}|0`;
+  if (heading.includes("Painel")) {
+    return {
+      tela: { tipo: "outra", titulo: heading },
+      acoes: [{ fazer: "clicar", alvo: T("btnConsulta") }],
+      pronto: false,
+      pergunta: "",
+    };
+  }
+  if (heading.includes("Consulta processos")) {
+    return {
+      tela: { tipo: "outra", titulo: heading },
+      acoes: [
+        { fazer: "preencher", alvo: T("txtCpf"), fato: "consulta.cpf" },
+        { fazer: "clicar", alvo: T("btnPesquisar") },
+      ],
+      pronto: false,
+      pergunta: "",
+    };
+  }
+  if (heading.includes("Resultado"))
+    return { tela: { tipo: "lista", titulo: heading }, acoes: [], pronto: true, pergunta: "" };
+  return null;
+}
 
 function plan(heading) {
   const T = (id) => `0|#${id}|0`;
@@ -93,6 +172,23 @@ function answer(path, body) {
       ok: true,
       lawyer: "Ana Lima",
       firm: "Lima Advogados",
+      outdated: false,
+      minimum: "0.6.0",
+      current: "0.6.0",
+      background: true,
+      lookups:
+        one.lookupsOn && !one.lookup
+          ? [
+              {
+                submissionId: SUBMISSION,
+                system: PJE,
+                caseSeq: 19,
+                client: "Cliente",
+                sentAt: "2026-11-27T19:50:24Z",
+                unattended: true,
+              },
+            ]
+          : [],
       batches: one.result
         ? []
         : [
@@ -108,6 +204,20 @@ function answer(path, body) {
     };
   }
   const [area, , action] = path.split("/");
+  if (area === "consultas") {
+    if (action === "iniciar") {
+      return {
+        ok: true,
+        lookup: { id: LOOKUP, claim: 1, system: PJE, caseSeq: 19, client: "Cliente", facts: LOOKUP_FACTS },
+      };
+    }
+    if (action === "tela") return { ok: true, plan: lookupPlan(body.screen?.[0]?.headings?.[0] ?? "") };
+    if (action === "manter") return { ok: true, held: true };
+    if (action === "resultado") {
+      one.lookup = body;
+      return { ok: true, code: body.outcome };
+    }
+  }
   if (area === "lotes" && action === "iniciar") {
     return {
       ok: true,
@@ -172,7 +282,11 @@ function oneRoute(route) {
   const raw = request.postData();
   const body = raw ? JSON.parse(raw) : {};
   const linked = request.headers().authorization === `Bearer ${TOKEN}`;
-  calls.push({ path: path.replace(/[0-9a-f-]{36}/g, ":id"), body });
+  calls.push({
+    path: path.replace(/[0-9a-f-]{36}/g, ":id"),
+    body,
+    version: request.headers()["x-one-extensao"] ?? null,
+  });
   const result = path === "vincular" || linked ? answer(path, body) : { ok: false, error: "invalid_token" };
   return route.fulfill({
     status: result.ok ? 200 : 400,
@@ -232,6 +346,27 @@ const PAGE = `<!doctype html><html><head><title>eproc - TJRJ</title></head><body
   <iframe src="https://eproc1g.tjrj.jus.br/eproc/frame.php?acao=custas"></iframe>
 </body></html>`;
 
+// A stand-in of the PJe of TJRJ: the lawyer's panel, logged in, with a "Tomar ciência" ONE never presses; its search
+// of lawsuits; and its list, which shows the lawsuit of the CPF searched.
+const pje = { searched: [], ciencia: 0 };
+const PJE_PANEL = `<h1>Painel do advogado</h1>
+  <button type="button" id="btnConsulta" onclick="location.href='/1g/consulta'">Consultar processos</button>
+  <button type="button" id="btnCiencia" onclick="location.href='/1g/ciencia'">Tomar ciência</button>`;
+const PJE_SCREEN = {
+  "/1g/": PJE_PANEL,
+  "/1g/Painel/painel_usuario/advogado.seam": PJE_PANEL,
+  "/1g/consulta": `<h1>Consulta processos</h1>
+    <label for="txtCpf">CPF</label>
+    <input id="txtCpf" name="txtCpf" type="text">
+    <button type="button" id="btnPesquisar"
+      onclick="location.href='/1g/lista?cpf=' + encodeURIComponent(document.getElementById('txtCpf').value)">Pesquisar</button>`,
+  "/1g/lista": `<h1>Resultado da consulta</h1>
+    <table>
+      <tr><th>Processo</th><th>Autuação</th><th>Partes</th></tr>
+      <tr><td>PJEC 3140001-10.2099.8.26.0100</td><td>27/11/2026</td><td>CLIENTE UM DE TESTE X COMPANHIA AEREA</td></tr>
+    </table>`,
+};
+
 const context = await chromium.launchPersistentContext(profile, {
   channel: "chromium",
   headless: true,
@@ -252,6 +387,15 @@ try {
     return route.fulfill({
       contentType: "text/html; charset=utf-8",
       body: `<!doctype html><html><head><title>eproc - TJSP</title></head><body>${SCREEN[acao] ?? "<h1>?</h1>"}</body></html>`,
+    });
+  });
+  await context.route("https://tjrj.pje.jus.br/**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/1g/ciencia") pje.ciencia += 1;
+    if (url.pathname === "/1g/lista") pje.searched.push(url.searchParams.get("cpf"));
+    return route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: `<!doctype html><html><head><title>PJe - TJRJ</title></head><body>${PJE_SCREEN[url.pathname] ?? "<h1>?</h1>"}</body></html>`,
     });
   });
   await context.route("https://eproc1g.tjrj.jus.br/**", (route) =>
@@ -279,6 +423,7 @@ try {
   await panel.click("#link-go");
   await panel.locator("#view-home").waitFor({ state: "visible" });
   assert.match(await panel.locator("#home-who").innerText(), /Ana Lima · Lima Advogados/);
+  assert.match(await panel.locator("#home-version").innerText(), /Versão 0\.6\.0/);
   assert.match(await panel.locator("#home-batches").innerText(), /eproc do TJSP/);
 
   // The court's tab is the one in front, as when the lawyer works on it with the panel beside.
@@ -296,7 +441,11 @@ try {
 
   assert.deepEqual(court.files, ["01-peticao-inicial.pdf"], "the petition reached the court's screen");
   // The readings of screens, the looks at the held filing and the claim kept fresh come as often as they come.
-  const order = calls.map((call) => call.path).filter((name) => !/\/(tela|estado|manter)$/.test(name));
+  // The background asks ONE too as the court's pages load (0317): its asking is not the batch's.
+  const order = calls
+    .map((call) => call.path)
+    .filter((name) => !/\/(tela|estado|manter)$/.test(name))
+    .filter((name, index, all) => name !== "situacao" || all.indexOf("situacao") === index);
   assert.deepEqual(order, [
     "vincular",
     "situacao",
@@ -391,6 +540,35 @@ try {
   await panel.evaluate(() => chrome.runtime.sendMessage({ type: "clear" }));
   const cleared = await panel.evaluate(() => chrome.runtime.sendMessage({ type: "status" }));
   assert.deepEqual([cleared.screens, cleared.steps, cleared.recording], [0, 0, false]);
+
+  // ---------- Version 0.6: the lookup alone, in a tab of its own in the back ----------
+
+  one.lookupsOn = true;
+  const lawyerTab = await context.newPage();
+  const lawyerPage = "https://tjrj.pje.jus.br/1g/Painel/painel_usuario/advogado.seam";
+  await lawyerTab.goto(lawyerPage);
+  for (let waited = 0; !one.lookup && waited < 90_000; waited += 250) await lawyerTab.waitForTimeout(250);
+  assert.equal(
+    one.lookup?.outcome,
+    "found",
+    `the lookup alone found the lawsuit: ${JSON.stringify(one.lookup)} ${JSON.stringify(calls.filter((call) => call.path.startsWith("consultas")).map((call) => [call.path, call.body?.screen?.map((frame) => [frame.headings, frame.fields?.map((field) => [field.label, field.selector])]), call.body?.done]))}`,
+  );
+  assert.equal(one.lookup.number, "31400011020998260100");
+  assert.deepEqual(pje.searched, ["52998224725"], "the claimant's CPF was typed in the search, in the tab in the back");
+  assert.equal(pje.ciencia, 0, "nothing of the expedientes was pressed");
+  assert.equal(lawyerTab.url(), lawyerPage, "the lawyer's tab never moved");
+  for (let waited = 0; waited < 10_000; waited += 250) {
+    if (!context.pages().some((page) => page !== lawyerTab && page.url().startsWith("https://tjrj.pje.jus.br/"))) break;
+    await lawyerTab.waitForTimeout(250);
+  }
+  assert.ok(
+    !context.pages().some((page) => page !== lawyerTab && page.url().startsWith("https://tjrj.pje.jus.br/")),
+    "the tab of ONE's own was closed",
+  );
+  assert.ok(
+    calls.filter((call) => call.path !== "vincular").every((call) => call.version === "0.6.0"),
+    "every call says the extension's version",
+  );
 
   console.log("extension smoke: ok", { calls: calls.length, steps: file.steps.length, fields: fields.length });
 } finally {

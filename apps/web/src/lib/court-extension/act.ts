@@ -9,14 +9,25 @@
  * Pure over a `Document`, so it is tested in jsdom; the extension runs it in the frame of the court's page that holds
  * the element.
  */
-import { redact } from "@/lib/court-extension/capture";
+import { liveLabels, redact } from "@/lib/court-extension/capture";
+import { LOOKUP_TYPED, mayPressInLookup } from "@/lib/court-robot/lookup-press";
 
-export type ActOp =
+/**
+ * What the robot read of the element before it planned the action (0317; one-4f's review of 2026-11-30): its words as
+ * the screen showed them, and whether the action is a lookup's. Between that reading and the action the AI took a few
+ * seconds, and a page that drew itself again in the meantime (JSF's, a list refreshed) may hold another element at the
+ * same place: the element is read again right before the action, with the capture's own words, and nothing is done
+ * where they changed. A lookup's press is checked again on the live words, and a lookup types in a text field alone.
+ */
+export type ActExpect = { label: string | null; lookup?: boolean };
+
+export type ActOp = (
   | { op: "fill"; selector: string; index: number; value: string }
   | { op: "select"; selector: string; index: number; code?: string; text?: string }
   | { op: "check"; selector: string; index: number; on: boolean }
   | { op: "click"; selector: string; index: number }
-  | { op: "upload"; selector: string; index: number; name: string; type: string; base64: string };
+  | { op: "upload"; selector: string; index: number; name: string; type: string; base64: string }
+) & { expect?: ActExpect };
 
 /** What is never typed by the extension, whatever a plan says: a person's credential lives there. */
 const NOT_TYPED = ["hidden", "file", "checkbox", "radio", "submit", "button", "image", "reset", "password"];
@@ -79,8 +90,29 @@ function fill(element: Element, value: string): boolean {
   element.dispatchEvent(new Event("input", { bubbles: true }));
   element.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
   element.dispatchEvent(new Event("change", { bubbles: true }));
-  element.blur();
+  leftAsAPersonLeavesIt(element);
   return true;
+}
+
+/**
+ * Leaves the field as a person does: `blur()`, and where the browser told no one (a tab in the back has no focus, so
+ * `focus()` and `blur()` do nothing, 0317), the leaving told as the browser would: a field a page reads when it is
+ * left (JSF's `onblur`) still takes the value.
+ */
+function leftAsAPersonLeavesIt(element: HTMLElement): void {
+  let told = false;
+  const mark = () => {
+    told = true;
+  };
+  element.addEventListener("blur", mark);
+  element.blur();
+  element.removeEventListener("blur", mark);
+  if (told) return;
+  const view = element.ownerDocument.defaultView;
+  const Focus = view?.FocusEvent ?? (typeof FocusEvent === "undefined" ? null : FocusEvent);
+  if (!Focus) return;
+  element.dispatchEvent(new Focus("blur"));
+  element.dispatchEvent(new Focus("focusout", { bubbles: true }));
 }
 
 function choose(element: Element, choice: { code?: string; text?: string }): boolean {
@@ -104,7 +136,7 @@ function choose(element: Element, choice: { code?: string; text?: string }): boo
   element.value = line.value;
   element.dispatchEvent(new Event("input", { bubbles: true }));
   element.dispatchEvent(new Event("change", { bubbles: true }));
-  element.blur();
+  leftAsAPersonLeavesIt(element);
   return element.value === line.value;
 }
 
@@ -154,10 +186,33 @@ function attach(element: Element, file: File, listOf: FileListOf): boolean {
   return (element.files?.length ?? 0) === 1;
 }
 
+/**
+ * Whether the element at the target is still the one the robot read (`ActExpect`): the same words, as the capture
+ * reads them now (as a field, or as an action of a table's line), and for a lookup a press its words allow and a text
+ * field of the search. No expectation, nothing to check (ONE's own reading of the page, the diagnosis).
+ */
+export function stillTheElement(element: Element, op: ActOp): boolean {
+  const expect = op.expect;
+  if (!expect) return true;
+  const wanted = plainWords(expect.label ?? "");
+  const live = liveLabels(element).find((label) => plainWords(label ?? "") === wanted);
+  if (live === undefined) return false;
+  if (!expect.lookup) return true;
+  if (op.op === "click") return mayPressInLookup(live);
+  if (op.op === "fill") {
+    return (
+      element instanceof HTMLTextAreaElement ||
+      (element instanceof HTMLInputElement && LOOKUP_TYPED.has(element.getAttribute("type") ? element.type : null))
+    );
+  }
+  return false;
+}
+
 /** Does one action on the screen of this frame. False when its element is not there or cannot take it. */
 export function act(document: Document, op: ActOp, listOf: FileListOf = browserFileList): boolean {
   const element = targetIn(document, op.selector, op.index);
   if (!element) return false;
+  if (!stillTheElement(element, op)) return false;
   switch (op.op) {
     case "fill":
       return fill(element, op.value);
@@ -176,6 +231,26 @@ export function act(document: Document, op: ActOp, listOf: FileListOf = browserF
       return attach(element, file, listOf);
     }
   }
+}
+
+/**
+ * The words of a court's sign-in beside its password (0317): the certificate's way in, which in the PJe calls the
+ * PJeOffice on the lawyer's computer, and the forgotten password.
+ */
+export const SIGN_IN_WORDS =
+  /(certificado digital|pje ?office|entrar com (o )?certificado|acesso com certificado|esqueci (a |minha )?senha|esqueceu (a |sua )?senha)/i;
+
+/**
+ * Whether the page in this frame is a court's sign-in (0317): a password field, or the words of a sign-in on a button
+ * or a link. A page of a logged-in lawyer lets the extension ask ONE whether something waits there; a sign-in never.
+ */
+export function pageSignedOut(document: Document): boolean {
+  if (document.querySelector("input[type=password]")) return true;
+  return Array.from(document.querySelectorAll("button, a, input[type=submit], input[type=button]")).some((element) =>
+    SIGN_IN_WORDS.test(
+      element instanceof HTMLInputElement ? element.value : String((element as HTMLElement).textContent ?? ""),
+    ),
+  );
 }
 
 /** The visible text of the frame, for the receipt's number and its words (read in the extension, never by the AI). */
