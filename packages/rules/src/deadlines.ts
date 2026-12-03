@@ -716,3 +716,28 @@ export function businessDayBefore(
   }
   return null;
 }
+
+/**
+ * Whether a day is no working day at a lawsuit's place, for the firm's own work (the dates of its tasks, M7): a weekend,
+ * a national holiday, or a day the court's calendar says the court was closed there (a closure whose place is not known
+ * counts as one, as in `businessDayBefore`). A day of partial business and a suspension of the terms are working days:
+ * the firm works on them, as in the internal deadline. `off` with the label of the holiday or of the court's act
+ * (none for a weekend), or not off. Pure; a day it cannot read is off, with no label.
+ */
+export function courtDayOff(day: string, calendar: CourtCalendar, place: DeadlinePlace): { off: boolean; label: string | null } {
+  const number = dayNumber(day);
+  if (number === null) return { off: true, label: null };
+  const weekday = weekdayOf(number);
+  if (weekday === 0 || weekday === 6) return { off: true, label: null };
+  const holiday = nationalHoliday(day);
+  if (holiday !== null) return { off: true, label: holiday };
+  const where = {
+    kind: place.proceedingKind || null,
+    system: place.system || null,
+    comarca: comarcaKey(place.comarca),
+  };
+  const closed = calendar.days.find(
+    (entry) => entry.day === day && entry.kind === "closed" && scopeOf(entry, where) !== "no",
+  );
+  return closed ? { off: true, label: closed.label } : { off: false, label: null };
+}
