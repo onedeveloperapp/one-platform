@@ -41,6 +41,7 @@
     "@flyee/identity": "*",
     "@flyee/indices": "*",
     "@flyee/jurimetrics": "*",
+    "@flyee/radar": "*",
     "@flyee/jobs": "*",
     "@flyee/knowledge": "*",
     "@flyee/onboarding": "*",

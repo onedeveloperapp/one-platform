@@ -1,0 +1,17 @@
+{
+  "name": "@flyee/radar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The public counts the Radar reads, behind interfaces: the bar's table of lawyers per seccional (oab.org.br) and the IBGE's estimate of each municipality's population, each with a real source and a fake under one contract. Counts only, never a person.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./fake": "./src/fake.ts",
+    "./providers/oab": "./src/providers/oab.ts",
+    "./providers/ibge": "./src/providers/ibge.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test src/contract.test.ts"
+  }
+}

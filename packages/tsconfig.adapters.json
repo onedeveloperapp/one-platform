@@ -29,6 +29,7 @@
     "identity/src",
     "indices/src",
     "jurimetrics/src",
+    "radar/src",
     "signatures/src",
     "whatsapp/src",
     "connectors/src",
