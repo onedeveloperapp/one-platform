@@ -69,6 +69,8 @@ import { publicationActionsOf } from "@/lib/publications/actions-read";
 import { loadCasePublications } from "@/lib/publications/facts";
 import { historyReadsOf } from "@/lib/publications/history";
 import { signatureAccountOf } from "@/lib/signatures/methods";
+import { readCaseTasks } from "@/lib/tasks/case-tasks";
+import { proposalsFor } from "@/lib/tasks/proposals";
 import { loadFlightChecks } from "@/modules/direito-do-passageiro/flights/facts";
 import { weatherProvider } from "@/modules/direito-do-passageiro/flights/weather";
 import { IMPERSONATION_MARKER_COOKIE } from "@flyee/auth";
@@ -468,6 +470,10 @@ export async function loadCase(id: string): Promise<CaseState> {
   const courseRead = loadCourseFacts(supabase, firm, id, context.profile.timezone).catch(() => undefined);
   // A case of an area of the firm (0274): its area, its kind of case and what its script says of it.
   const areaRead = row.area_script_id ? loadCaseArea(supabase, firm, row) : Promise.resolve(null);
+  // The case's tasks and its POPs (0320). One that could not be read leaves the card saying so, never the page.
+  const tasksRead = supabase
+    .rpc("case_tasks_read", { target_case: id })
+    .then(({ data, error }) => (error ? null : readCaseTasks(data)));
   // The case's deadlines, and the acts of the list for a new one. A read that failed is an error of the page too.
   const laterRead = Promise.all([
     caseDeadlines(supabase, firm, id, context.profile.timezone).catch(() => undefined),
@@ -540,7 +546,7 @@ export async function loadCase(id: string): Promise<CaseState> {
       .then(({ data, error }) => (error ? [] : historyReadsOf(data ?? []))),
   ]);
   // A page that ends early on one of them leaves the others to finish with nobody waiting: their failure is theirs.
-  for (const read of [approvalsRead, areaRead, laterRead] as Promise<unknown>[]) read.catch(() => undefined);
+  for (const read of [approvalsRead, areaRead, laterRead, tasksRead] as Promise<unknown>[]) read.catch(() => undefined);
 
   const pieces = await piecesRead;
   if (!pieces) return { kind: "error" };
@@ -631,6 +637,14 @@ export async function loadCase(id: string): Promise<CaseState> {
   });
 
   const area = await areaRead;
+  const tasks = await tasksRead;
+  // What ONE proposes on the case's confirmed deadlines (0320): the POP of each one's act, its days counted here.
+  const popProposals = await proposalsFor(
+    supabase,
+    firm,
+    deadlines.open.filter((deadline) => deadline.status === "confirmed").map((deadline) => deadline.id),
+    todayInBrazil(),
+  ).catch(() => []);
 
   // 0177: the essentials of this case's kind of problem; of a case of an area, of its kind of case (0274).
   const required = row.area_script_id
@@ -989,6 +1003,9 @@ export async function loadCase(id: string): Promise<CaseState> {
     flights,
     course,
     deadlines,
+    popProposals,
+    tasks,
+    me: context.userId,
     deadlineActs: acts,
     hearings,
     colleagues: people,

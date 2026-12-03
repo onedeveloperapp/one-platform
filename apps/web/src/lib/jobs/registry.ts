@@ -43,7 +43,9 @@ import { noticeSweeps } from "@/lib/notices/jobs";
 import { publicationActionSweeps } from "@/lib/publications/action-work";
 import { djenWatchSweeps } from "@/lib/publications/djen-watch-work";
 import { publicationSweeps } from "@/lib/publications/jobs";
+import { radarSweeps } from "@/lib/radar/sources-work";
 import { signatureSweeps } from "@/lib/signatures/jobs";
+import { popSweeps } from "@/lib/tasks/pops-work";
 import { whatsappSweeps } from "@/lib/whatsapp/jobs";
 
 /**
@@ -64,6 +66,7 @@ export const SWEEPS: readonly Sweep[] = [
   ...marketSweeps,
   ...noticeSweeps,
   ...deadlineSweeps,
+  ...popSweeps,
   ...hearingSweeps,
   ...hearingBriefSweeps,
   ...publicationSweeps,
@@ -81,8 +84,11 @@ export const SWEEPS: readonly Sweep[] = [
   ...importSweeps,
   ...djenCaseSweeps,
   ...financeSweeps,
+  // The reminders of payment of the firm's bills to receive, in its name (0321).
   ...outcomeSweeps,
   ...amountSweeps,
+  // The Radar's public counts (0319): the bar's table of lawyers and the IBGE's population.
+  ...radarSweeps,
   ...agendaSweeps,
   ...weeklyDigestSweeps,
   // The firm's profile, written by ONE (0272).

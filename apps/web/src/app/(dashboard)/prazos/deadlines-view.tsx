@@ -40,6 +40,7 @@ import type {
 } from "@/lib/deadlines/facts";
 import { type PageScope, scopeCrumbs } from "@/lib/modules/offer";
 import { readingAdviceKey, readingReasonKey, readingStatusKey } from "@/lib/publications/reading-words";
+import type { PopProposal } from "@/lib/tasks/proposals";
 import { formatDayBr } from "@flyee/rules/person";
 
 export type DeadlinesState =
@@ -56,6 +57,8 @@ export type DeadlinesState =
       mayWork: boolean;
       /** The modules of the firm, and the one the page is under (0078). */
       scope: PageScope;
+      /** What ONE proposes on the confirmed deadlines of the page (0320): the POP of each one's act, with its days. */
+      proposals: PopProposal[];
     }
   | { kind: "no-firm" }
   | { kind: "unavailable" }
@@ -216,6 +219,7 @@ export default function DeadlinesView({ state }: { state: DeadlinesState }) {
                     acts={ready.acts}
                     mayConfirm={ready.mayConfirm}
                     mayWork={ready.mayWork}
+                    proposal={ready.proposals.find((proposal) => proposal.deadlineId === row.id) ?? null}
                     onChanged={refresh}
                   />
                 </Box>

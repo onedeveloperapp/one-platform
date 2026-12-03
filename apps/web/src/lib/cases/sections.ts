@@ -21,6 +21,7 @@ export const CASE_SECTIONS = [
   "summary",
   "dossier",
   "timeline",
+  "tasks",
 ] as const;
 export type CaseSection = (typeof CASE_SECTIONS)[number];
 

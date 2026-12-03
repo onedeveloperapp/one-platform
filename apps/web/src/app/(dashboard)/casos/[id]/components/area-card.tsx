@@ -133,6 +133,18 @@ export default function AreaCard({
         </Box>
       ) : null}
 
+      {/* The firm's work of the script is a task of the board since 0320: it is in the case's card of tasks. */}
+      <StateLine
+        tone="info"
+        action={
+          <Button size="small" variant="text" href="#case-tasks">
+            {t("case-area-firm-work-see")}
+          </Button>
+        }
+      >
+        {t("case-area-firm-work")}
+      </StateLine>
+
       {error ? <StateLine tone="failed">{error}</StateLine> : null}
     </CollapsibleCard>
   );

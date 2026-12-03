@@ -83,11 +83,13 @@ describe("the platform's sweeps (2026-11-04)", () => {
         "pax-unagreed-departures",
         "piece-facts",
         "piece-filings",
+        "pop-case-openings",
         "publication-acks",
         "publication-actions",
         "publication-reading",
         "publication-triage",
         "purge-leads",
+        "radar-sources",
         "referral-asks",
         "session-limits",
         "signature-links",
@@ -116,6 +118,7 @@ describe("the platform's sweeps (2026-11-04)", () => {
       "flight-checks",
       "backup",
       "newsletter",
+      "radar-sources",
     ]) {
       expect(clockOnly, key).toContain(key);
     }

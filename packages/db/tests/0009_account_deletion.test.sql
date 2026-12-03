@@ -339,6 +339,8 @@ select is(
     'prompt_versions.task',
     'subscription_modules.module_id',
     'subscriptions.plan_id',
+    -- A task's column (0320): a column is archived, never deleted, and both go with the firm.
+    'tasks.column_id',
     'wa_messages.media_file_id'
   ],
   'every NO ACTION / RESTRICT reference is a known one: a new one must be handled by the deletion first'

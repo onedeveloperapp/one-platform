@@ -38,6 +38,8 @@ import type { PublicationActionView } from "@/lib/publications/actions-read";
 import type { PublicationRow } from "@/lib/publications/facts";
 import type { HistoryRead } from "@/lib/publications/history";
 import type { SignatureAccount, SignatureMethod } from "@/lib/signatures/methods";
+import type { CaseTasks } from "@/lib/tasks/case-tasks";
+import type { PopProposal } from "@/lib/tasks/proposals";
 import type { FlightChecks } from "@/modules/direito-do-passageiro/flights/facts";
 
 export type CasePerson = PersonData & {
@@ -339,6 +341,12 @@ export type CaseState =
       consents: CaseConsent[];
       /** The firm's connected signature account (ZapSign or D4Sign, 0253) and its environment, or null. */
       signatureAccount: SignatureAccount | null;
+      /** The case's tasks and POPs (0320); null when they could not be read. */
+      tasks: CaseTasks | null;
+      /** What ONE proposes on the case's confirmed deadlines (0320): the POP of each one's act, with its days. */
+      popProposals: PopProposal[];
+      /** Who is looking: a new task is theirs by default (0320). */
+      me: string;
       /** Every time the case entered a stage, the oldest first: the dates of its progress. */
       stageMoments: StageMoment[];
       /** The day the case's judgment and first payment were published (its steps in court besides the hearings). */

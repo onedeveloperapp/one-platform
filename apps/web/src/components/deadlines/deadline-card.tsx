@@ -21,6 +21,7 @@ import DeadlineCount from "@/components/deadlines/deadline-count";
 import DeadlinePanel from "@/components/deadlines/deadline-panel";
 import DialogHeader from "@/components/product/dialog-header";
 import StatusChip, { type StatusTone } from "@/components/product/status-chip";
+import PopProposalBlock from "@/components/tasks/pop-proposal";
 import { caseLabel } from "@/lib/cases/cases";
 import {
   completeDeadline,
@@ -31,6 +32,7 @@ import {
 } from "@/lib/deadlines/actions";
 import { daysBetween, deadlineErrorKey, type DeadlineStatus, STATUS_KEY, weekdayOf } from "@/lib/deadlines/deadlines";
 import type { DeadlineAct, DeadlineRow } from "@/lib/deadlines/facts";
+import type { PopProposal } from "@/lib/tasks/proposals";
 import { formatDayBr } from "@flyee/rules/person";
 
 const STATUS_TONE: Record<DeadlineStatus, StatusTone> = {
@@ -98,6 +100,7 @@ export default function DeadlineCard({
   mayWork,
   showCase = true,
   embedded = false,
+  proposal = null,
   onChanged,
 }: {
   row: DeadlineRow;
@@ -114,7 +117,9 @@ export default function DeadlineCard({
   showCase?: boolean;
   /** Inside another card (a case's): drawn as a framed part of it, not as a card of its own. */
   embedded?: boolean;
-  onChanged: () => void;
+  /** What ONE proposes on this confirmed deadline (0320): the POP of its act, with its days; null when none. */
+  proposal?: PopProposal | null;
+  onChanged: (said?: string) => void;
 }) {
   const t = useTranslations("product");
   const [asking, setAsking] = useState<Asking>(null);
@@ -357,6 +362,10 @@ export default function DeadlineCard({
         <Typography variant="body2" className="text-text-secondary">
           {t("deadline-one-may-err")}
         </Typography>
+      ) : null}
+
+      {row.status === "confirmed" && proposal ? (
+        <PopProposalBlock proposal={proposal} caseId={row.caseId ?? null} mayWork={mayWork} onChanged={onChanged} />
       ) : null}
 
       {error ? (

@@ -30,6 +30,15 @@ export const leftMenuItems: MenuItem[] = [
     color: "text-primary",
     href: "/casos",
   },
+  // The firm's tasks and its POPs (0320): what each person has to do, where it came from and until when.
+  {
+    id: "tarefas",
+    icon: "NiListCheck",
+    label: "menu-tarefas",
+    description: "menu-tarefas-description",
+    color: "text-primary",
+    href: "/tarefas",
+  },
   // Who the firm serves (0133, 0134): anybody of the firm finds a client and opens their page.
   {
     id: "pessoas",

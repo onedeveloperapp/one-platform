@@ -1,11 +1,12 @@
 import DeadlinesView, { type DeadlinesState } from "./deadlines-view";
 import { redirect } from "next/navigation";
 
-import { deadlinesAddress, isDeadlineView, lastDeadlinePage } from "@/lib/deadlines/deadlines";
+import { deadlinesAddress, isDeadlineView, lastDeadlinePage, todayInBrasilia } from "@/lib/deadlines/deadlines";
 import { deadlineActs, loadDeadlines, publicationsWithoutDeadline } from "@/lib/deadlines/facts";
 import { getMemberContext } from "@/lib/member/context";
 import { pageScopeOf } from "@/lib/modules/offer";
 import { casesInModule } from "@/lib/modules/scope-read";
+import { proposalsFor } from "@/lib/tasks/proposals";
 import { isSupportVisit } from "@/lib/whatsapp/session";
 
 /**
@@ -45,8 +46,16 @@ async function loadState(
         )
       : null;
     const role = context.firm.firmFunction;
+    // What ONE proposes on the page's confirmed deadlines (0320). One that could not be read proposes nothing.
+    const proposals = await proposalsFor(
+      context.supabase,
+      context.firm.id,
+      data.rows.filter((row) => row.status === "confirmed").map((row) => row.id),
+      todayInBrasilia(),
+    ).catch(() => []);
     return {
       kind: "ready",
+      proposals,
       view,
       data,
       acts,

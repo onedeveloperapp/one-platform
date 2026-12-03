@@ -1,11 +1,13 @@
 import { decisionItems, type WaitingDecisions } from "@/lib/ai/decisions";
 import { waitingHref, waitingKey, waitingTagKey, waitPlaceOf } from "@/lib/cases/advance";
 import { type OutcomeAttention, outcomeAttentionItems } from "@/lib/cases/outcomes";
+import { todayInBrasilia } from "@/lib/deadlines/deadlines";
 import { type FinanceAttention, financeAttentionGroups } from "@/lib/finance/attention";
 import { type FilingAttention, filingAttentionItems, type FilingViewer } from "@/lib/firm/filing-attention";
 import { type AckViewer, publicationAckItems, type PublicationAcks } from "@/lib/firm/publication-acks";
 import { type FirmToday, type TodayNeed, todayNeeds, type TodayViewer } from "@/lib/firm/today";
 import type { DjenOutage } from "@/lib/publications/djen-watch";
+import { type TaskAttention, taskAttentionItems } from "@/lib/tasks/attention";
 import { formatCnj } from "@flyee/rules/cnj";
 
 /**
@@ -377,6 +379,8 @@ export function pendingGroups(
   outcomes: OutcomeAttention | null = null,
   /** The DJEN that does not answer for more than a day (0201), for who works the deadlines; null otherwise. */
   djenOutage: DjenOutage | null = null,
+  /** The person's own tasks (0320): the late ones are lines of "late"; null when they could not be read. */
+  tasks: TaskAttention | null = null,
 ): PendingGroup[] {
   const groups: Record<PendingGroupKey, PendingItem[]> = { late: [], today: [], one: [], review: [] };
   const needs = withDecisions(todayNeeds(today, viewer), decisions);
@@ -412,6 +416,9 @@ export function pendingGroups(
       });
     }
   }
+
+  // The person's own late tasks (0320), each to its place: ONE's own work is never among them.
+  groups.late.push(...taskAttentionItems(tasks, todayInBrasilia(now)));
 
   // Papers nobody decided for longer than the setting's hours are late; the rest are to look at.
   if (pending.documentsStale > 0) {

@@ -46,7 +46,6 @@ export default function SummaryCard({
   const [editing, setEditing] = useState(false);
   const current = state.case;
   const airline = state.airlines.find((option) => option.iata === current.airlineIata)?.name ?? current.airlineIata;
-  const responsible = state.team.find((member) => member.userId === current.responsibleId)?.name ?? null;
   const kindKey = caseKindLabelKey(current.incident);
 
   const facts: { label: string; value: string | null }[] = [
@@ -56,7 +55,6 @@ export default function SummaryCard({
     { label: t("case-field-cause"), value: t(CAUSE_KEY[current.cause]) },
     { label: t("cases-field-origin"), value: current.origin ? t(ORIGIN_KEY[current.origin]) : null },
     { label: t("case-field-agency"), value: current.agency },
-    { label: t("case-field-responsible"), value: responsible },
   ];
 
   return (
@@ -125,7 +123,6 @@ function SummaryDialog({ state, onClose, onSaved }: { state: Ready; onClose: () 
     flight_date: current.flightDate ?? "",
     cause: current.cause as string,
     origin: current.origin ?? "",
-    responsible_id: current.responsibleId ?? "",
     summary: current.summary ?? "",
   };
   const [values, setValues] = useState(start);
@@ -245,14 +242,6 @@ function SummaryDialog({ state, onClose, onSaved }: { state: Ready; onClose: () 
                 "origin",
                 t("cases-field-origin"),
                 ORIGINS.map((value) => ({ value, label: t(ORIGIN_KEY[value]) })),
-                true,
-              )}
-            </Grid>
-            <Grid size={12}>
-              {select(
-                "responsible_id",
-                t("case-field-responsible"),
-                state.team.map((member) => ({ value: member.userId, label: member.name })),
                 true,
               )}
             </Grid>

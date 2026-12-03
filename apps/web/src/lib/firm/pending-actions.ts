@@ -11,6 +11,7 @@ import { readFirmToday, todayViewerOf } from "@/lib/firm/today";
 import { sweepWhileUsed } from "@/lib/jobs/while-used";
 import { getMemberContext } from "@/lib/member/context";
 import { readDjenOutage } from "@/lib/publications/djen-watch";
+import { readTaskAttention } from "@/lib/tasks/attention";
 
 export type PendingRead =
   | { ok: true; groups: PendingGroup[]; badge: number; late: boolean }
@@ -30,7 +31,7 @@ export async function readPendingCenter(): Promise<PendingRead> {
   // run now and then, after the answer (lib/jobs/while-used.ts).
   sweepWhileUsed();
 
-  const [today, pending, decisions, filing, cloudSigning, acks, finance, outcomes, djen] = await Promise.all([
+  const [today, pending, decisions, filing, cloudSigning, acks, finance, outcomes, djen, tasks] = await Promise.all([
     context.supabase.rpc("firm_today", { target_org: context.firm.id }),
     context.supabase.rpc("firm_pending", { target_org: context.firm.id }),
     // Each decision that waits, placed where it is decided; unread, the center counts them as before.
@@ -54,6 +55,10 @@ export async function readPendingCenter(): Promise<PendingRead> {
     context.supabase
       .rpc("firm_djen_outage", { target_org: context.firm.id })
       .then(({ data, error }) => (error ? null : readDjenOutage(data))),
+    // The person's own late tasks (0320); unread, the center says the rest as before.
+    context.supabase
+      .rpc("my_task_attention", { target_org: context.firm.id })
+      .then(({ data, error }) => (error ? null : readTaskAttention(data))),
   ]);
   const todayRead = today.error ? null : readFirmToday(today.data);
   const pendingRead = pending.error ? null : readFirmPending(pending.data);
@@ -83,6 +88,7 @@ export async function readPendingCenter(): Promise<PendingRead> {
     finance,
     outcomes,
     djen,
+    tasks,
   );
   return { ok: true, groups, badge: pendingBadge(groups), late: pendingLate(groups) };
 }

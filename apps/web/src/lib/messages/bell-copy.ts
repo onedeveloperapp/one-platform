@@ -173,6 +173,12 @@ const ptBR = {
     body: `${what} pode ter chegado ao ${system} sem o ONE ler a resposta. ${step} Nada dela é enviado de novo antes disso.`,
   }),
 
+  /** A colleague named a person in a comment of a task (0320). `who` is the colleague's name, `task` the task's. */
+  taskMention: (who: string, task: string): BellText => ({
+    title: "Você foi citado numa tarefa",
+    body: `${who} comentou a tarefa "${task}" e citou você.`,
+  }),
+
   filingBatchStopped: (system: string): BellText => ({
     title: "O protocolo do lote parou",
     body: `O ONE parou o lote do ${system}. Em Protocolo, veja o motivo e o que fazer; o que não foi enviado volta para a fila de prontos.`,

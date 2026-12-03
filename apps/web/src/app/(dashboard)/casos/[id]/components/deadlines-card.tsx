@@ -130,6 +130,7 @@ export default function DeadlinesCard({
                 mayWork={mayWork}
                 showCase={false}
                 embedded
+                proposal={state.popProposals.find((proposal) => proposal.deadlineId === row.id) ?? null}
                 onChanged={onChanged}
               />
             </Box>

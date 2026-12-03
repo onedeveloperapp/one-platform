@@ -1456,6 +1456,7 @@ export const SECTION_ANCHOR: Record<CaseSection, string> = {
   summary: "case-summary",
   dossier: "case-dossier",
   timeline: "case-timeline",
+  tasks: "case-tasks",
 };
 
 /**

@@ -587,6 +587,34 @@ insert into public.firm_area_script_requests (org_id, area_id, status, finished_
 insert into public.case_tasks (org_id, case_id, key, name, who, phase, position) values
   ('b1000000-0000-4000-8000-00000000000a', 'a3000000-0000-4000-8000-00000000000a', 'lista', 'Lista dos bens', 'cliente', 'documentos', 1),
   ('b1000000-0000-4000-8000-00000000000b', 'a3000000-0000-4000-8000-00000000000b', 'lista', 'Lista dos bens', 'cliente', 'documentos', 1);
+-- The firm's tasks and procedures (0320): a POP of each firm, applied to its case, and a task of it with an item of
+-- its checklist, a comment and its history. The board's columns each firm got when it was made.
+insert into public.pops (id, org_id, name, trigger, acts, steps) values
+  ('a3200000-0000-4000-8000-0000000000fa', 'b1000000-0000-4000-8000-00000000000a', 'Réplica', 'deadline', array['replica'],
+   '[{"title":"Ler a contestação","offset":"D+1u","who":"responsible"}]'),
+  ('a3200000-0000-4000-8000-0000000000fb', 'b1000000-0000-4000-8000-00000000000b', 'Réplica', 'deadline', array['replica'],
+   '[{"title":"Ler a contestação","offset":"D+1u","who":"responsible"}]');
+insert into public.pop_runs (id, org_id, pop_id, trigger, status, case_id) values
+  ('a3200000-0000-4000-8000-0000000000ea', 'b1000000-0000-4000-8000-00000000000a', 'a3200000-0000-4000-8000-0000000000fa',
+   'manual', 'applied', 'a3000000-0000-4000-8000-00000000000a'),
+  ('a3200000-0000-4000-8000-0000000000eb', 'b1000000-0000-4000-8000-00000000000b', 'a3200000-0000-4000-8000-0000000000fb',
+   'manual', 'applied', 'a3000000-0000-4000-8000-00000000000b');
+insert into public.tasks (id, org_id, title, column_id, origin, case_id, pop_run_id, step_position) values
+  ('a3200000-0000-4000-8000-0000000000da', 'b1000000-0000-4000-8000-00000000000a', 'Ler a contestação',
+   (select id from public.task_columns where org_id = 'b1000000-0000-4000-8000-00000000000a' and stage = 'todo' limit 1),
+   'case', 'a3000000-0000-4000-8000-00000000000a', 'a3200000-0000-4000-8000-0000000000ea', 1),
+  ('a3200000-0000-4000-8000-0000000000db', 'b1000000-0000-4000-8000-00000000000b', 'Ler a contestação',
+   (select id from public.task_columns where org_id = 'b1000000-0000-4000-8000-00000000000b' and stage = 'todo' limit 1),
+   'case', 'a3000000-0000-4000-8000-00000000000b', 'a3200000-0000-4000-8000-0000000000eb', 1);
+insert into public.task_checklist_items (org_id, task_id, position, text) values
+  ('b1000000-0000-4000-8000-00000000000a', 'a3200000-0000-4000-8000-0000000000da', 1, 'Ler os documentos da ré'),
+  ('b1000000-0000-4000-8000-00000000000b', 'a3200000-0000-4000-8000-0000000000db', 1, 'Ler os documentos da ré');
+insert into public.task_comments (org_id, task_id, body) values
+  ('b1000000-0000-4000-8000-00000000000a', 'a3200000-0000-4000-8000-0000000000da', 'Comentário de teste.'),
+  ('b1000000-0000-4000-8000-00000000000b', 'a3200000-0000-4000-8000-0000000000db', 'Comentário de teste.');
+insert into public.task_events (org_id, task_id, kind) values
+  ('b1000000-0000-4000-8000-00000000000a', 'a3200000-0000-4000-8000-0000000000da', 'created'),
+  ('b1000000-0000-4000-8000-00000000000b', 'a3200000-0000-4000-8000-0000000000db', 'created');
 insert into public.firm_signers (org_id, user_id) values
   ('b1000000-0000-4000-8000-00000000000a', 'a1000000-0000-4000-8000-000000000001'),
   ('b1000000-0000-4000-8000-00000000000b', 'a1000000-0000-4000-8000-000000000004');
@@ -817,9 +845,9 @@ select is(
     'issued_documents', 'judgment_paths', 'judgment_sessions', 'lawsuit_amounts', 'lawsuit_facts', 'lawyer_filing_ways', 'lawyer_signature_uses', 'legal_sources', 'marketing_segments', 'memberships',
     'money_releases', 'money_shares', 'money_statements', 'movements', 'notice_optins', 'notice_stops', 'onboarding_state', 'partner_invitations', 'partner_links', 'passenger_welcomes', 'pax_firm_clauses',
     'people', 'person_data_requests',
-    'piece_fact_checks', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings', 'publication_actions', 'publication_readings', 'publications', 'record_versions',
+    'piece_fact_checks', 'pop_runs', 'pops', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings', 'publication_actions', 'publication_readings', 'publications', 'record_versions',
     'residence_declarations', 'signature_envelopes',
-    'subscriptions', 'support_authorizations', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger',
+    'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger',
     'wa_contacts',
     'wa_conversation_events', 'wa_conversations', 'wa_messages', 'wa_numbers', 'wa_optouts', 'wa_templates', 'weekly_digests'
   ],
@@ -991,10 +1019,10 @@ select is(
     'filing_access_asks', 'filing_batch_notices', 'filing_batches', 'filing_lookup_asks', 'filing_lookups', 'filing_package_items', 'filing_packages',
     'filing_receipts', 'filing_submissions', 'filing_waits_reminders', 'finance_access', 'firm_area_script_requests', 'firm_area_scripts', 'firm_areas', 'firm_autonomy', 'firm_brands', 'firm_calendars', 'firm_claim_defaults', 'firm_filing_ways', 'firm_marketing_terms', 'firm_message_texts', 'firm_modules', 'firm_notice_kinds', 'firm_operations', 'firm_personalities', 'firm_personality_requests', 'firm_personality_uses', 'firm_settlement_floors', 'firm_signers', 'flight_alerts', 'flight_checks', 'flight_segments', 'free_justice_answers', 'hearing_briefs', 'hearing_contacts', 'hearing_reports', 'hearing_staff_messages', 'hearings', 'import_batches',
     'import_rows', 'invoices', 'issued_documents', 'judgment_paths', 'judgment_sessions', 'lawsuit_amounts', 'lawsuit_facts', 'lawyer_filing_ways', 'lawyer_signature_uses', 'legal_sources',
-    'memberships', 'movements', 'notice_optins', 'notice_stops', 'partner_links', 'passenger_welcomes', 'pax_firm_clauses', 'people', 'piece_fact_checks', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings',
+    'memberships', 'movements', 'notice_optins', 'notice_stops', 'partner_links', 'passenger_welcomes', 'pax_firm_clauses', 'people', 'piece_fact_checks', 'pop_runs', 'pops', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings',
     'publication_actions', 'publication_readings', 'publications',
     'residence_declarations', 'signature_envelopes',
-    'subscriptions', 'support_authorizations', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger',
+    'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger',
     'wa_contacts', 'wa_conversation_events', 'wa_conversations', 'wa_messages', 'wa_numbers', 'wa_optouts', 'wa_templates'
   ],
   'and of their own firm less than the owner: no audit trail, no history, no invitations, no checkout, no vendor accounts'
@@ -1037,9 +1065,9 @@ select is(
     'issued_documents', 'judgment_paths', 'judgment_sessions', 'lawsuit_amounts', 'lawsuit_facts', 'lawyer_filing_ways', 'lawyer_signature_uses', 'legal_sources', 'marketing_segments', 'memberships',
     'money_releases', 'money_shares', 'money_statements', 'movements', 'notice_optins', 'notice_stops', 'onboarding_state', 'partner_invitations', 'partner_links', 'passenger_welcomes', 'pax_firm_clauses',
     'people', 'person_data_requests',
-    'piece_fact_checks', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings', 'publication_actions', 'publication_readings', 'publications', 'record_versions',
+    'piece_fact_checks', 'pop_runs', 'pops', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings', 'publication_actions', 'publication_readings', 'publications', 'record_versions',
     'residence_declarations', 'signature_envelopes',
-    'subscriptions', 'support_authorizations', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger',
+    'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger',
     'wa_contacts',
     'wa_conversation_events', 'wa_conversations', 'wa_messages', 'wa_numbers', 'wa_optouts', 'wa_templates', 'weekly_digests'
   ],

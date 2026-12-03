@@ -28,6 +28,7 @@ import { getActivationFacts, isSetupAnswered, onboardingFlowKey, waitsFirstCase 
 import { readOneWork } from "@/lib/one-work/read";
 import { brasiliaMonth, monthTotals } from "@/lib/one-work/work";
 import { readDjenOutage } from "@/lib/publications/djen-watch";
+import { readTaskAttention } from "@/lib/tasks/attention";
 import { IMPERSONATION_MARKER_COOKIE } from "@flyee/auth";
 import { getOnboardingState } from "@flyee/onboarding";
 
@@ -118,6 +119,7 @@ async function loadHome(): Promise<
     djen,
     ownWhatsapp,
     portfolio,
+    tasks,
   ] = await Promise.all([
     context.supabase.rpc("firm_today", { target_org: firm.id }),
     context.supabase.rpc("firm_pending", { target_org: firm.id }),
@@ -178,6 +180,10 @@ async function loadHome(): Promise<
     context.supabase
       .rpc("firm_portfolio", { target_org: firm.id })
       .then(({ data, error }) => (error ? null : portfolioStateOf(data))),
+    // The person's own late tasks (0320), as the center says them.
+    context.supabase
+      .rpc("my_task_attention", { target_org: firm.id })
+      .then(({ data, error }) => (error ? null : readTaskAttention(data))),
   ]);
   if (manager && facts && !isSetupAnswered(facts)) return { kind: "setup", setup: await loadSetupState(context) };
   // Read failures owe nothing: a registration that could not be read is never said to be missing.
@@ -240,6 +246,7 @@ async function loadHome(): Promise<
             finance,
             outcomes,
             djen,
+            tasks,
           ),
         )
       : null,

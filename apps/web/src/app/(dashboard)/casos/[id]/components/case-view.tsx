@@ -30,6 +30,7 @@ import SignaturesCard from "./signatures-card";
 import StageDialog from "./stage-dialog";
 import StatementsCard from "./statements-card";
 import SummaryCard from "./summary-card";
+import TasksCard from "./tasks-card";
 import TimelineCard from "./timeline-card";
 import TripCard from "./trip-card";
 import { useCaseTab } from "./use-case-tab";
@@ -64,6 +65,7 @@ import NiDocumentFull from "@/icons/nexture/ni-document-full";
 import NiFolder from "@/icons/nexture/ni-folder";
 import NiInbox from "@/icons/nexture/ni-inbox";
 import NiLink from "@/icons/nexture/ni-link";
+import NiListCheck from "@/icons/nexture/ni-list-check";
 import NiMessageDots from "@/icons/nexture/ni-message-dots";
 import NiPen from "@/icons/nexture/ni-pen";
 import NiPlane from "@/icons/nexture/ni-plane";
@@ -106,6 +108,7 @@ const LOOKS: Record<CaseSection, CardLook> = {
   summary: { icon: <NiClipboard size="medium" />, tone: "accent-1" },
   dossier: { icon: <NiDocumentCheck size="medium" />, tone: "accent-1" },
   timeline: { icon: <NiTimeline size="medium" />, tone: "accent-1" },
+  tasks: { icon: <NiListCheck size="medium" /> },
 };
 
 /** A moment as a clock says it, in Brasília: 14:32. */
@@ -432,6 +435,7 @@ export default function CaseView({ state: read }: { state: CaseState }) {
     ),
     acao: (
       <>
+        <TasksCard state={state} writable={writable} onChanged={changed("case-tasks")} />
         {ofArea ? null : <RulesCard state={state} writable={writable} onChanged={changed("case-rules")} />}
         {ofArea ? null : <ComplaintCard state={state} writable={writable} onChanged={changed("case-complaints")} />}
         <ProceedingsCard state={state} writable={writable} onChanged={changed("case-proceedings")} />
