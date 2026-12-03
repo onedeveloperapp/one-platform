@@ -11,6 +11,7 @@ import NewCaseDialog from "@/app/(dashboard)/casos/components/new-case-dialog";
 import { useViewer } from "@/components/layout/viewer-context";
 import { PersonModuleSections } from "@/components/people/module-people";
 import CardTitle from "@/components/product/card-title";
+import InfoHint from "@/components/product/info-hint";
 import PageHeader from "@/components/product/page-header";
 import SecondFactorPrompt from "@/components/product/second-factor-prompt";
 import SidePanel from "@/components/product/side-panel";
@@ -27,7 +28,14 @@ import { caseLabel, DOCUMENT_KIND_KEY, STATUS_KEY } from "@/lib/cases/cases";
 import { caseKindLabelKey } from "@/lib/modules/registry";
 import { KIND_KEY as NOTICE_KIND_KEY } from "@/lib/notices/notices";
 import { erasePerson, exportPersonData, setPersonMarketing } from "@/lib/people/actions";
-import { ASKED_HOW, ASKED_KEY, type AskedHow } from "@/lib/people/people";
+import {
+  ASKED_HOW,
+  ASKED_KEY,
+  type AskedHow,
+  CLIENT_STATE_KEY,
+  CLIENT_STATE_TONE,
+  saysCaseGoing,
+} from "@/lib/people/people";
 import type { PersonPage } from "@/lib/people/read";
 import { formatCpf } from "@flyee/fields";
 import { formatDayBr } from "@flyee/rules/person";
@@ -143,6 +151,34 @@ export default function PersonView({ state }: { state: PersonState }) {
         chip={
           erased ? (
             <StatusChip tone="neutral" label={t("people-chip-erased")} />
+          ) : page.clientState ? (
+            // Of a client, their state (0318), and in default the "i" with the case and the day the bill fell due, never
+            // the amount; who reads the books has the way to the bills to charge in sight (the owner, 2026-12-03).
+            <Box className="flex flex-wrap items-center gap-2">
+              <StatusChip tone={CLIENT_STATE_TONE[page.clientState]} label={t(CLIENT_STATE_KEY[page.clientState])} />
+              {page.minor ? <StatusChip tone="info" label={t("people-chip-minor")} /> : null}
+              {saysCaseGoing(page.clientState) ? (
+                <StatusChip
+                  tone={page.active ? "positive" : "neutral"}
+                  label={t(page.active ? "people-chip-active" : "people-chip-inactive")}
+                />
+              ) : null}
+              {page.clientState === "inadimplente" && page.overdue ? (
+                <InfoHint
+                  className="self-center"
+                  placement="bottom-start"
+                  label={t("person-overdue-hint", {
+                    case: caseLabel(page.overdue.caseSeq),
+                    day: day(page.overdue.dueOn) ?? page.overdue.dueOn,
+                  })}
+                />
+              ) : null}
+              {page.clientState === "inadimplente" && page.may.finance ? (
+                <Button component={Link} href="/financeiro/contas?ver=cobrar" size="small" variant="text">
+                  {t("person-overdue-books")}
+                </Button>
+              ) : null}
+            </Box>
           ) : page.minor ? (
             <StatusChip tone="info" label={t("people-chip-minor")} />
           ) : (

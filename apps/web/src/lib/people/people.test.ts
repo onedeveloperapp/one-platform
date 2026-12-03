@@ -1,4 +1,16 @@
-import { exportLines, filterCount, readPeopleNumbers, readPeoplePage, readSegmentFilters } from "./people";
+import {
+  CLIENT_STATE_KEY,
+  CLIENT_STATE_TONE,
+  exportLines,
+  filterCount,
+  isClientView,
+  PEOPLE_VIEW_KEY,
+  PEOPLE_VIEWS,
+  readPeopleNumbers,
+  readPeoplePage,
+  readSegmentFilters,
+  saysCaseGoing,
+} from "./people";
 import { describe, expect, it } from "vitest";
 
 import { globalHits, readPeopleSearch } from "@/lib/search/global-search";
@@ -6,6 +18,36 @@ import { globalHits, readPeopleSearch } from "@/lib/search/global-search";
 // Every person and number here is invented.
 
 describe("the firm's people", () => {
+  it("reads each client's state, and none of who is no client or of a word the database does not say (0330)", () => {
+    const page = readPeoplePage({
+      counts: { "clientes-ativos": 1, inadimplentes: 1, "ex-clientes": 0 },
+      total: 3,
+      rows: [
+        { id: "p1", name: "Ana Teste", client_state: "inadimplente", point: "cliente" },
+        { id: "p2", name: "Davi Teste", client_state: null, point: "lead" },
+        { id: "p3", name: "Eva Teste", client_state: "em_risco", point: "cliente" },
+      ],
+    });
+    expect(page.rows.map((row) => row.clientState)).toEqual(["inadimplente", null, null]);
+    expect(page.counts).toMatchObject({ "clientes-ativos": 1, inadimplentes: 1, "ex-clientes": 0, todos: 0 });
+    // The three views are the list's, each with its words, and in default is said in coral.
+    expect(PEOPLE_VIEWS.filter(isClientView)).toEqual(["clientes-ativos", "inadimplentes", "ex-clientes"]);
+    expect(PEOPLE_VIEW_KEY.inadimplentes).toBe("people-view-client-in-default");
+    expect(CLIENT_STATE_KEY).toEqual({
+      ativo: "people-client-state-ativo",
+      inadimplente: "people-client-state-inadimplente",
+      ex_cliente: "people-client-state-ex_cliente",
+    });
+    expect(CLIENT_STATE_TONE.inadimplente).toBe("attention");
+    // Active says a case is going, and a former client that none is; in default says neither.
+    expect([
+      saysCaseGoing("ativo"),
+      saysCaseGoing("ex_cliente"),
+      saysCaseGoing("inadimplente"),
+      saysCaseGoing(null),
+    ]).toEqual([false, false, true, true]);
+  });
+
   it("reads a page of the list, the CPF said by its middle only", () => {
     const page = readPeoplePage({
       counts: { todos: 3, ativos: 1, "sem-caso-ativo": 2, "sem-marketing": 1 },
@@ -38,6 +80,7 @@ describe("the firm's people", () => {
         erased: false,
         point: null,
         reasons: [],
+        clientState: null,
       },
     ]);
   });

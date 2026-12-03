@@ -1,6 +1,8 @@
 import "server-only";
 
 import {
+  type ClientState,
+  isClientState,
   PEOPLE_SHOWN,
   type PeopleNumbers,
   type PeoplePage,
@@ -86,6 +88,10 @@ export type PersonPage = {
   person: Record<string, unknown>;
   minor: boolean;
   active: boolean;
+  /** Of a client, their state (0318); null for who is no client. */
+  clientState: ClientState | null;
+  /** Of a client in default, the oldest bill past due: its case and its day, never the amount (0330). */
+  overdue: { caseId: string; caseSeq: number; dueOn: string } | null;
   cases: PersonCase[];
   lawsuits: { id: string; caseId: string; caseSeq: number; cnj: string | null; court: string; status: string }[];
   documents: { id: string; caseId: string; caseSeq: number; kind: string; status: string; createdAt: string }[];
@@ -98,7 +104,8 @@ export type PersonPage = {
   }[];
   notices: { kind: string; caseId: string; at: string }[];
   requests: { id: string; kind: string; how: string; status: string; refusal: string | null; requestedAt: string }[];
-  may: { data: boolean; marketing: boolean };
+  /** `finance`: the reader reads the books, and is offered the way to the bills to charge. */
+  may: { data: boolean; marketing: boolean; finance: boolean };
 };
 
 const list = (value: unknown): Record<string, unknown>[] =>
@@ -108,6 +115,17 @@ const list = (value: unknown): Record<string, unknown>[] =>
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 const opt = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 const num = (value: unknown): number => (typeof value === "number" ? value : 0);
+
+/** The oldest bill past due of a client in default, as the database says it: its case and its day, or nothing. */
+export function overdueOf(value: unknown): PersonPage["overdue"] {
+  if (typeof value !== "object" || value === null) return null;
+  const row = value as Record<string, unknown>;
+  const caseId = opt(row.case_id);
+  const dueOn = opt(row.due_on);
+  const caseSeq = num(row.case_seq);
+  if (!caseId || !dueOn || !/^\d{4}-\d{2}-\d{2}$/.test(dueOn) || caseSeq <= 0) return null;
+  return { caseId, caseSeq, dueOn };
+}
 
 /** A person's page, or null when the firm has no such person. */
 export async function loadPerson(
@@ -124,6 +142,8 @@ export async function loadPerson(
     person: (answer.person ?? {}) as Record<string, unknown>,
     minor: answer.minor === true,
     active: answer.active === true,
+    clientState: isClientState(answer.client_state) ? answer.client_state : null,
+    overdue: overdueOf(answer.overdue),
     cases: list(answer.cases).map((row) => ({
       id: str(row.id),
       seq: num(row.seq),
@@ -167,6 +187,6 @@ export async function loadPerson(
       refusal: opt(row.refusal),
       requestedAt: str(row.requested_at),
     })),
-    may: { data: may.data === true, marketing: may.marketing === true },
+    may: { data: may.data === true, marketing: may.marketing === true, finance: may.finance === true },
   };
 }

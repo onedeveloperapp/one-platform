@@ -13,7 +13,14 @@ export const PEOPLE_LIST_VIEWS = ["todos", "ativos", "sem-caso-ativo", "sem-mark
  */
 export const FUNNEL_VIEWS = ["contatos", "leads", "clientes", "nao-qualificados"] as const;
 export const PEOPLE_CARD_VIEWS = FUNNEL_VIEWS;
-export const PEOPLE_VIEWS = [...PEOPLE_LIST_VIEWS, ...FUNNEL_VIEWS] as const;
+/**
+ * Of a client, their state (0318, 0330: the owner, 2026-12-03): active, in default or a former client, each a view of
+ * the list.
+ */
+export const CLIENT_VIEWS = ["clientes-ativos", "inadimplentes", "ex-clientes"] as const;
+export const isClientView = (value: unknown): value is (typeof CLIENT_VIEWS)[number] =>
+  (CLIENT_VIEWS as readonly unknown[]).includes(value);
+export const PEOPLE_VIEWS = [...PEOPLE_LIST_VIEWS, ...FUNNEL_VIEWS, ...CLIENT_VIEWS] as const;
 export const isFunnelView = (value: unknown): value is (typeof FUNNEL_VIEWS)[number] =>
   (FUNNEL_VIEWS as readonly unknown[]).includes(value);
 export type PeopleView = (typeof PEOPLE_VIEWS)[number];
@@ -29,7 +36,33 @@ export const PEOPLE_VIEW_KEY: Record<PeopleView, string> = {
   clientes: "people-view-clients",
   "nao-qualificados": "people-view-not-qualified",
   contatos: "people-view-contacts",
+  "clientes-ativos": "people-view-client-active",
+  inadimplentes: "people-view-client-in-default",
+  "ex-clientes": "people-view-client-former",
 };
+
+/** A client's state, as the database says it (`client_state`, 0318). */
+export const CLIENT_STATES = ["ativo", "inadimplente", "ex_cliente"] as const;
+export type ClientState = (typeof CLIENT_STATES)[number];
+export const isClientState = (value: unknown): value is ClientState =>
+  (CLIENT_STATES as readonly unknown[]).includes(value);
+
+/** The words of each state, the conversation's card reading the same ones. */
+export const CLIENT_STATE_KEY: Record<ClientState, string> = {
+  ativo: "people-client-state-ativo",
+  inadimplente: "people-client-state-inadimplente",
+  ex_cliente: "people-client-state-ex_cliente",
+};
+
+/** In default in coral (the owner, 2026-12-03): the tone of what asks attention, red being for risk and failure. */
+export const CLIENT_STATE_TONE: Record<ClientState, "positive" | "attention" | "neutral"> = {
+  ativo: "positive",
+  inadimplente: "attention",
+  ex_cliente: "neutral",
+};
+
+/** Whether a row or a page still says whether a case is going: a state that does not already say it. */
+export const saysCaseGoing = (state: ClientState | null): boolean => state !== "ativo" && state !== "ex_cliente";
 
 export const FUNNEL_POINTS = ["lead", "cliente", "nao_qualificado", "contato"] as const;
 export type FunnelPoint = (typeof FUNNEL_POINTS)[number];
@@ -58,6 +91,8 @@ export type PersonRow = {
   point: FunnelPoint | null;
   /** Why the rule did not qualify their problem, for one not qualified. */
   reasons: string[];
+  /** Of a client, their state (0318); null for who is no client. */
+  clientState: ClientState | null;
 };
 
 export type PeoplePage = { counts: Record<PeopleView, number>; total: number; rows: PersonRow[] };
@@ -96,6 +131,7 @@ export function readPeoplePage(raw: unknown): PeoplePage {
           reasons: Array.isArray(row.reasons)
             ? row.reasons.filter((reason): reason is string => typeof reason === "string")
             : [],
+          clientState: isClientState(row.client_state) ? row.client_state : null,
         },
       ];
     }),

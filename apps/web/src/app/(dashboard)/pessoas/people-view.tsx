@@ -38,8 +38,11 @@ import { caseKindLabelKey } from "@/lib/modules/registry";
 import { listPeople } from "@/lib/people/actions";
 import {
   AGE_KEY,
+  CLIENT_STATE_KEY,
+  CLIENT_STATE_TONE,
   FUNNEL_POINT_KEY,
   type FunnelPoint,
+  isClientView,
   isFunnelView,
   ORIGIN_KEY,
   OUTCOME_KEY,
@@ -50,6 +53,7 @@ import {
   type PeopleNumbers,
   type PeoplePage,
   type PeopleView as View,
+  saysCaseGoing,
   type Segment,
   type Tally,
 } from "@/lib/people/people";
@@ -242,7 +246,13 @@ export default function PeopleView({ state }: { state: PeopleState }) {
               key,
               label: t(PEOPLE_VIEW_KEY[key]),
               count: String(shown?.counts[key] ?? 0),
-              group: t(isFunnelView(key) ? "people-funnel-title" : "people-title"),
+              group: t(
+                isFunnelView(key)
+                  ? "people-funnel-title"
+                  : isClientView(key)
+                    ? "people-client-states-title"
+                    : "people-title",
+              ),
             }))}
             view={view}
             onView={(key) => router.push(key === "todos" ? "/pessoas" : `/pessoas?ver=${key}`)}
@@ -311,22 +321,30 @@ export default function PeopleView({ state }: { state: PeopleState }) {
                         ) : null}
                       </Box>
                       <Box className="hidden flex-wrap justify-end gap-1 sm:flex">
-                        {row.point ? (
+                        {row.clientState ? (
+                          // Of a client, their state says the point too (0318): "Cliente ativo", "Inadimplente", "Ex-cliente".
+                          <StatusChip
+                            tone={CLIENT_STATE_TONE[row.clientState]}
+                            label={t(CLIENT_STATE_KEY[row.clientState])}
+                          />
+                        ) : row.point ? (
                           <StatusChip tone={POINT_TONE[row.point]} label={t(FUNNEL_POINT_KEY[row.point])} />
                         ) : null}
                         {row.erased ? <StatusChip tone="neutral" label={t("people-chip-erased")} /> : null}
                         {!row.adult ? <StatusChip tone="info" label={t("people-chip-minor")} /> : null}
                         {row.marketingOff ? <StatusChip tone="neutral" label={t("people-chip-no-marketing")} /> : null}
-                        <StatusChip
-                          tone={row.active ? "positive" : "neutral"}
-                          label={t(
-                            row.active
-                              ? "people-chip-active"
-                              : row.hasCase
-                                ? "people-chip-inactive"
-                                : "people-chip-no-case",
-                          )}
-                        />
+                        {saysCaseGoing(row.clientState) ? (
+                          <StatusChip
+                            tone={row.active ? "positive" : "neutral"}
+                            label={t(
+                              row.active
+                                ? "people-chip-active"
+                                : row.hasCase
+                                  ? "people-chip-inactive"
+                                  : "people-chip-no-case",
+                            )}
+                          />
+                        ) : null}
                       </Box>
                       <NiChevronRightSmall size="small" className="text-text-secondary shrink-0" />
                     </Link>
