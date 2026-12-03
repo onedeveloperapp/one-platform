@@ -297,6 +297,7 @@ A contagem de causas por estado é uma visão sobre `proceeding_lawyers` e `proc
 | M5 | Números | 16 a 24 | 1,5 a 2 semanas | 2 a 3 semanas |
 | M6 | Escala para novos escritórios (em paralelo, a partir do fim do M3) | 20 a 29 | contínuo | contínuo |
 | **M0 a M5** | | **243 a 348** | **20 a 29 semanas** | **30 a 44 semanas** |
+| M7 | Atendimento, marketing, operação e gestão (decidido pelo dono em 2026-12-02 e 03) | a estimar | | |
 
 ### M0 · Base limpa e segura (sprint S0)
 
@@ -357,6 +358,145 @@ Aceite: cada número na tela mostra o tamanho da amostra e bate com uma consulta
 ### M6 · Escala para novos escritórios (contínuo, a partir do fim do M3)
 
 Módulo versionado como dado (roteiro, listas de documentos, modelos de peça e de mensagem, prompts), no molde de `guard_module_version`; instalação de escritório em um dia guiada pelo onboarding; migração padrão (importação pela OAB a partir do DJEN e por planilha de qualquer sistema); relatório "raio-x pela OAB" a partir do DJEN; site do ONE; ajuste de desempenho e de custo de IA por escritório.
+
+### M7 · Atendimento, marketing, operação e gestão (decidido pelo dono em 2026-12-02 e 03)
+
+O dono analisou, página por página, a SquadZ (asquadz.ai), um SaaS para escritórios de advocacia com a jornada Demanda, Autoridade, Captação, Atendimento e vendas, Operação e Gestão, e decidiu o que entra no ONE. A análise foi feita com a sessão `whatsapp-support` do flyee, que trouxe as decisões; o dono as confirmou nesta sessão do ONE em 2026-12-03. Nada deste marco está construído e ele ainda não tem estimativa. Do lado do flyee, o que os apps precisam para as artes está em `docs/PLANO-JORNADA.md`, no repositório flyee.
+
+**Cinco decisões que mudam o que estava registrado** (o `CLAUDE.md` e o `docs/PRODUCT.md` já dizem a nova; as migrações citadas ficam como histórico):
+
+1. **A tela de atendimento volta a ser do ONE.** Desde 2026-11-12 o painel do Chatwoot era o único lugar das conversas da equipe. A tela nova é do ONE (item A), e o Chatwoot sai depois de quatro semanas em paralelo, escritório por escritório.
+2. **O ONE indica colegas de fora do escritório** quando o assunto é de uma área que o escritório não atende (item D). Até aqui a mensagem `not_attended` (0257) dizia que o ONE não indica outro escritório.
+3. **O celular de teste do atendente volta** (item B). Retirado em 2026-11-11, ele volta simulando só a conversa: nunca abre caso nem envia nada. O escritório de teste (0220) continua como está.
+4. **O ONE envia transmissões** (item E), só pela API oficial e só a quem pode receber. Até aqui o ONE exportava os segmentos e não enviava campanha (0134).
+5. **O ONE manda os lembretes de cobrança em nome do escritório** (item K). A decisão 1 do plano da controladoria e do financeiro (2026-11-07, no cabeçalho de 0126) dizia que o ONE nunca cobra, nem em nome do escritório. O ONE continua sem guardar, receber, repassar, dividir ou pagar dinheiro e sem criar a cobrança: o lembrete leva o Pix ou o link de pagamento que o escritório já usa. O Asaas continua só na assinatura do ONE, e a regra do lint que separa os livros do escritório da cobrança do ONE fica.
+
+**A. Tela de atendimento do próprio ONE.** Quem recebe e envia já é o ONE (Meta e OpenWA direto, mensagens no banco dele); o que é novo é a tela, e o código da conversa de antes do painel continua no repositório.
+
+- Faz o que o painel faz hoje pela equipe: atualiza sozinha, com som e aviso no navegador; nota interna com menção a um colega; passar a conversa a outra pessoa; respostas prontas e busca; as Salas do time (0238); uso no celular, com uma tela que se instala e avisa; "enviar depois"; filtro de longa espera.
+- Desenho: uma terceira coluna com a ficha do contato (área, canal, origem, cidade, etapa do funil, caso, estado do cliente, "veio do anúncio"). Três abas (Todas, Com o ONE, Esperando você), com os outros filtros num menu. Cada mensagem do ONE com o nome e o tempo de resposta. Botão "Sugerir" no campo de resposta. Criar tarefa a partir da conversa (item I).
+- Chatwoot: quatro semanas junto com a tela nova, escritório por escritório. Depois saem a cópia das conversas (0223, 0229, 0238) e o código que a mantém, o login no painel e o servidor do Chatwoot.
+
+**B. Página Atendente.**
+
+- Junta o que hoje está espalhado: o perfil aprovado por três exemplos, as áreas com triagem, a autonomia, as mensagens do escritório e a Agenda (o horário de cada advogado).
+- O celular de teste fica nesta página e simula só a conversa: nunca abre caso nem envia nada.
+- O nome é escolhido pelo escritório. Sem nome, fica "assistente virtual do escritório <nome>", como a saudação de 0257. O atendente sempre diz que é o assistente e nunca fala como uma pessoa da equipe.
+- Colegas por área, para a indicação (item D).
+- Responde "como está o meu processo?" só com o que o link do cliente já mostra (0038) e só ao número cadastrado como do cliente naquele caso. O resto vai para o advogado.
+
+**C. Hoje, no início.**
+
+- Saudação com "Resumir a noite".
+- Números com a variação contra o período anterior: conversas atendidas, tempo de resposta (o do ONE e o da equipe separados), reuniões marcadas e leads novos.
+- A linha do tempo do que a IA fez, e um resumo escrito pela IA em volta de números calculados pelo sistema.
+- "Só você decide" junta o que já espera alguém: prazo a confirmar, publicação a triar, minuta, termos de honorários, conversa parada, peças e comentários para aprovar, candidatos esperando decisão e folha para fechar.
+- Cartões: prazos da semana, intimações lidas, tarefas que vencem hoje, valores em atraso, conteúdo da semana e leads por canal (WhatsApp, Instagram, anúncio, site, formulário, indicação).
+
+**D. Indicação de colegas.**
+
+- O escritório cadastra colegas por área (nome, OAB, contato, cidade).
+- Quando o assunto é de uma área que o escritório não atende, o ONE passa só o contato do colega e registra a indicação; no funil, a pessoa fica marcada como "indicada a colega".
+- O nome nunca é "Parceiro", que no ONE é a agência do módulo de passageiros (0069).
+- A sessão do flyee não achou nada sobre indicação entre advogados no Provimento 205; vai para o parecer.
+
+**E. Marketing, seção nova em dois grupos.** Aparecer: Conteúdo, Perfil, Site. Captar: Funil, Anúncios, Formulários, Transmissões, Retomadas, Segmentos.
+
+- **Funil**, um quadro por área.
+  - Numa área com módulo, as etapas são as do módulo, fixas, e o ONE move os cartões.
+  - Nas outras áreas, o escritório define as etapas (nome, ordem, ganho ou perdido, motivos de perda). O ONE move o cartão quando a conversa mostra a mudança, e uma pessoa também pode arrastar.
+  - O funil termina quando o caso abre; daí em diante é a Controladoria.
+  - Valor do cartão: estimativa calculada na área com módulo, digitado nas outras.
+  - No topo: valor em negociação, leads do mês, quanto o ONE atendeu e reuniões.
+  - Origens: os blocos que já existem em Pessoas, com leads, qualificados e casos. Os segmentos mudam para cá.
+- **Retomadas**: regras por etapa. Só rodam se a última mensagem foi do atendente e param quando a pessoa responde. Se acabam sem resposta, o lead vai para perdido, com o motivo.
+- **Transmissões**: só pela API oficial, e só para clientes e para quem autorizou. O Provimento 205 diz que a mala direta "é expressamente vedado" e só admite o envio a "clientes e pessoas de relacionamento pessoal" ou a quem "os solicitem ou os autorizem previamente". O atendente pede a autorização na conversa e guarda a resposta, e o aceite dos formulários vai para o mesmo registro.
+- **Formulários**: páginas do site do escritório feito no ONE, com link para bio, anúncio e WhatsApp.
+  - O aceite de contato pelo WhatsApp fica guardado.
+  - O lead entra no funil com a origem, e o atendente começa a conversa.
+  - O texto passa pela conferência da OAB, que barra "gratuita", resultado e valores.
+  - Os anúncios que levam a eles esperam o parecer, como já planejado.
+- **Anúncios**: contam o lead que chegou ao funil, não o número da Meta, e mostram o custo por lead e por caso.
+  - A Mesa: as campanhas com o número da Meta ao lado do que chegou ao funil, e as propostas de pausar, reativar ou mover verba, cada uma com o motivo, aplicadas por uma pessoa. Vem depois do parecer e do app do ONE na Meta.
+  - Google Search antes da Meta. O Provimento admite o anúncio por palavra-chave em resposta a uma busca. O impulsionamento é "Permitido, desde que não se trate de publicidade contendo oferta de serviços jurídicos", e é "Proibido o uso de anúncios ostensivos em plataformas de vídeo".
+  - Nenhum evento de reunião ou de contrato vai para a Meta (Pixel, API de Conversões) antes do parecer: o envio revela que a pessoa é cliente do escritório, o que toca no sigilo.
+- **Números**: quanto cada canal trouxe em honorários e o custo por caso fechado, juntando a origem do funil, os termos de honorários (0131) e o que entrou.
+- **Conteúdo**: o pedido em texto vira carrossel, post, reels ou story.
+  - Redes: Instagram, LinkedIn e YouTube. No YouTube só conteúdo, nunca anúncio.
+  - Quadro com Ideia, Em fila, Produzindo, Em validação, Aguardando publicação e Publicado, no mesmo componente das Tarefas (item I).
+  - "Em validação" é a aprovação do advogado depois da conferência da OAB: conteúdo de "caráter técnico informativo, sem divulgação de resultados concretos obtidos, clientes, valores ou gratuidade", sem "expressões persuasivas, de autoengrandecimento ou de comparação", sem promessa de resultado e sem caso concreto.
+  - A pauta sai das perguntas que chegam ao atendimento, por área, e das buscas da Demanda (item M). Usa a voz do Atendente e a marca do escritório, e o post agendado aparece na Agenda.
+  - Comentários e Direct do Instagram entram no Atendimento, com o mesmo atendente; o lead entra com origem Instagram.
+- **Artes**: saem dos motores dos apps do flyee, rodando no servidor do ONE com a IA e a chave de API do ONE e a conferência da OAB por cima. Primeiro imagens; vídeo depois, com fila (o `video-render` pede Edge, Chrome ou Chromium e ffmpeg, e roda no Linux). Material de terceiros leva o NOTICE.
+- **Perfil**: números medidos contra a faixa do nicho, com a fonte, sem nota de 0 a 100. "O que mais rendeu" alimenta a pauta.
+- **Site**: o diagnóstico (velocidade, Google, acessibilidade, "Pronto para o Google") e o site montado e publicado no ONE.
+  - Montagem: pedido, mapa do site e geração; uma seção pode ser reescrita a pedido.
+  - Blog com artigos das perguntas do atendimento e da Demanda, e título e descrição para o Google em cada página.
+  - Página "Trabalhe conosco" (item L), e o botão do WhatsApp leva ao atendente.
+  - Publicação: no ar na hora, num subdomínio do produto com certificado curinga. Domínio próprio por um CNAME do www que o escritório cria, com o certificado automático (TLS sob demanda com um endpoint de "ask").
+  - Guia passo a passo do Registro.br. Nunca trocar os servidores de nome, para proteger o e-mail. O domínio fica no nome do escritório e as páginas são estáticas.
+- **O que trava**: publicar no Instagram, ler comentários, Direct e métricas e mexer em anúncios dependem do app do ONE na Meta, aprovado por ela, que ainda não existe.
+
+**F. Reunião com o advogado, com pausa.**
+
+- A IA marca, em cada mensagem, se a pessoa quer falar com um advogado e se isso trava o resto. "Quero falar com o advogado antes de assinar" trava; "dá pra marcar uma conversa?" não trava.
+- Os horários vêm do sistema, nunca da IA: o horário de cada advogado (Atendente, Agenda) menos o que já está na agenda do ONE. Com o Google ligado, entra a disponibilidade de lá, o que pede mais uma permissão no projeto do Google.
+- A reunião fica na agenda do ONE, e no Google quando ele está ligado.
+- Quando trava, o fluxo do módulo para (documentos, assinatura, retomadas) e o cliente é avisado. Depois, o advogado escolhe no cartão: seguir, encerrar ou remarcar. Sem escolha, o caso vai para "Esperando você".
+
+**G. Agenda no desenho do Gogo** (gogo-next.crealeaf.com/applications/calendar/home).
+
+- Começa pela agenda do ONE, sem esperar o Google. A agenda já tem dia, semana, mês e o filtro por pessoa; o que muda é o visual.
+- À esquerda: "Adicionar evento", calendários com cor para ligar e desligar, as pessoas e um mês pequeno. No centro, o mês em cartões arredondados, com ponto colorido por evento, faixa para eventos de vários dias e "+N" quando não cabe. No topo: Hoje, setas e troca de visão.
+- O template é pago: o desenho é refeito com os componentes que o ONE já usa, sem código do template (regra 16 do `CLAUDE.md`).
+- Calendários: Prazos, Audiências, Reuniões, Publicações, Campanhas, Tarefas com data e Entrevistas. As pessoas aparecem como calendários, e delas sai o horário livre da reunião.
+
+**H. Estado do cliente.** Calculado a partir dos casos e das contas: Ativo, Inadimplente ou Ex-cliente. Aparece em Pessoas e na ficha da conversa. Sem "Em risco".
+
+**I. Tarefas e POPs.**
+
+- Quadro com A fazer, Fazendo, Revisão e Feito, que o escritório pode mudar. Cada tarefa tem dono, data, checklist e comentários, com o filtro "Minhas" e a carga do time. Fica dentro do caso e num item de menu.
+- A tarefa tem origem (caso, oportunidade do funil, conversa) ou é interna.
+- Hoje o caso tem um responsável (`responsible_id`, 0022), e os prazos são de um papel (os sócios e a controladoria).
+- POPs com datas relativas (D+N, D-N, D+Nu). Os dias úteis são contados no calendário forense que os prazos já usam.
+- Quando quem cuida dos prazos confirma um prazo, a IA propõe o POP daquele tipo de ato (ler, minuta, revisão, avisar o cliente), e uma pessoa aplica. Tarefas a partir de conversas também são propostas pela IA e aplicadas por uma pessoa.
+- As tarefas com data vão para a Agenda, e as atrasadas para o Hoje. O onboarding do cliente vira um POP.
+
+**J. Importar prazos em aberto.** Os prazos em aberto da planilha do sistema anterior, cada um confirmado por quem cuida dos prazos; a 0032 traz só os processos. Antes de dimensionar, conferir se a captação do DJEN busca os dias anteriores à entrada do escritório.
+
+**K. Cobrança, sem Asaas.**
+
+- Um quinto tipo de aviso ao cliente, no molde de 0038: um modelo de utilidade da conta do escritório, ligado por quem gerencia, só pela API oficial.
+- Régua: 3 dias antes, no vencimento e 7 dias depois. O último passo avisa quem decide pelo escritório no Hoje, sem mandar mais nada ao cliente.
+- A mensagem leva o Pix ou o link de pagamento que o escritório já usa. O pagamento lido no extrato (como em 0155) fecha a conta e para a régua. A resposta do cliente cai na tela de atendimento.
+- Sem Asaas: o dono ainda não decidiu se ele entra.
+
+**L. Gestão de pessoas, na seção Equipe.** O nome é Equipe porque, no ONE, "Pessoas" são os clientes; a seção cresce da página Equipe que já existe (função de cada pessoa, inscrições na OAB).
+
+- Time com o vínculo de cada pessoa: sócio, associado, empregado, estagiário ou prestador. O vínculo diz se o pagamento vai para a folha ou para a participação, e o ONE registra o que o escritório informa.
+- Vagas e seleção: vaga, banco de talentos e funil do candidato (inscritos, triagem, entrevista com o RH, teste, entrevista com o gestor, proposta); triagem pelos critérios da vaga, cada critério como atendido, não atendido ou não informado, com o trecho do currículo; sem nota, e quem move cada candidato é uma pessoa.
+- Regras (conferidas no Planalto pela sessão do flyee em 2026-12-03): a IA não lê nem usa os motivos da Lei 9.029/1995, art. 1º ("sexo, origem, raça, cor, estado civil, situação familiar, deficiência, reabilitação profissional, idade, entre outros"), nem dado sensível da LGPD (art. 5º, II, e art. 11), nem a foto do currículo, e o texto da vaga não pede nada disso; banco de talentos só com o aceite do candidato, e sem aceite o currículo sai quando a vaga fecha (art. 16); como uma pessoa decide, a seleção não é decisão automatizada (art. 20).
+- Folha: por competência, organizada e não calculada, porque o ONE não calcula imposto (0137). Os valores vêm do relatório do contador, que o ONE lê como lê a nota fiscal (0165), ou são digitados. A folha fechada entra nos livros pela competência, na DRE e no centro de custo (0163), e no pacote do contador. Salários só para quem decide pelo escritório e para o financeiro, nunca no chat nem no Hoje de outra pessoa.
+- Ligações: POP de admissão (contrato, acessos, manual e inscrição na OAB, com a qual a captação do DJEN passa a achar as publicações em nome da pessoa); POP de saída (tirar os acessos); entrevistas na Agenda; quem escreve no WhatsApp por causa de uma vaga vai para a seleção, nunca para o funil de clientes; página "Trabalhe conosco" no site.
+- Ponto e férias ficam para uma segunda versão.
+
+**M. Radar, que começa pelo ONE.**
+
+- Demanda por área e região, com dados do DataJud coletados à noite por mês fechado, guardando só contagens. A API pública não aguenta consulta ao vivo: em 2026-12-03 a chave publicada foi aceita, mas uma agregação de um mês do TJSP passou de 60 s e uma consulta mínima voltou 429 (`es_rejected_execution_exception`, fila de 1000 cheia). Ver antes o Painel de Estatísticas do CNJ.
+- Outras fontes: IBGE para os números por habitante; assuntos da TPU agrupados em produtos; desfechos e durações pelas regras de `packages/rules/src/outcome.ts`.
+- OAB: advogados por seccional, numa tabela pública diária (1.515.689 em 2026-12-03). Dá casos por advogado por estado agora; por área, depois do parecer. O mapa público vem depois.
+- Concorrência sem nomes de escritórios até o parecer (LGPD, art. 7º, § 3º: o dado público respeita a finalidade da publicação).
+- Radar de voos (`anac-vra`) na primeira versão, só para planejar e para conteúdo, nunca para anúncio dirigido aos passageiros de um evento.
+- O lado do Google pelo DataForSEO, com o cliente do open-seo (every-app/open-seo, MIT) portado como adaptador e com o aviso MIT: volumes com 12 meses, SERP e Maps por cidade, perfil de empresa no Google, Lighthouse, presença nas respostas de IA e Search Console. É pago por chamada, com recarga mínima de US$ 50.
+- A API do Google Ads fica só para criar campanhas.
+
+**N. Resumos.** Fica o e-mail de segunda (0200). Sem áudio.
+
+**Pendente com o dono:** o parecer (captação, anúncios, formulários, transmissões, nomes de concorrentes e eventos para a Meta); o app do ONE na Meta; a permissão para ler a disponibilidade no projeto do Google; a conta do DataForSEO.
+
+**Ordem das rodadas:** (1) tela de atendimento, com o painel ainda ligado; (2) Hoje; (3) Atendente, já com os colegas por área; (4) Agenda e reunião com pausa; (5) Funil; (6) Conteúdo, quando o app da Meta existir; (7) Comentários e Direct; (8) Anúncios, Formulários e Transmissões, depois do parecer; (9) Perfil e Site; (10) desligar o Chatwoot. Em paralelo, porque não dependem do parecer nem da Meta: Tarefas e POPs, Cobrança, Equipe, a importação dos prazos e o Radar (as contagens; os nomes, depois do parecer).
+
+**Não conferido ainda:** as telas rodando (a sessão do flyee só leu o código); o Código de Ética da OAB, cujo PDF pede senha, por isso o ponto do sigilo é leitura dela e vai para o parecer; o art. 373-A da CLT, sobre anúncio de vaga; a redação em vigor do art. 20 da LGPD inteira.
 
 ---
 
