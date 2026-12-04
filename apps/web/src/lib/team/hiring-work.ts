@@ -3,9 +3,11 @@ import "server-only";
 import { providerReadiness, runFirmTask } from "@/lib/ai/executor";
 import { supabaseFileStore } from "@/lib/files/store";
 import type { Sweep } from "@/lib/jobs/schedule";
+import { soon } from "@/lib/jobs/soon";
 import { docxText } from "@/lib/team/docx-text";
 import { type Criterion, HIRING_TASK, readResumeOutput, resumeBriefing } from "@/lib/team/hiring";
 import { takeBackFile } from "@flyee/documents/files";
+import { measureFile } from "@flyee/documents/measure";
 import { pdfWithoutImages } from "@flyee/documents/resume";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -95,6 +97,84 @@ async function readOne(service: SupabaseClient, due: Due): Promise<"read" | "fai
     target_failed: false,
   });
   return error ? "failed" : "read";
+}
+
+export type ConversationResume = "attached" | "not_candidate" | "already_has" | "not_a_resume" | "failed";
+
+/**
+ * A PDF or a Word document a person sent in the WhatsApp conversation, joined to their candidate's card (migration
+ * 0335): the database says whose résumé it is (a candidate of that number on an open vacancy, with none yet), the
+ * backend copies its bytes into a file of the hiring, so the résumé follows the hiring's rules and never the
+ * conversation's, and the copy joins the card with the same bytes. ONE reads it right after, as any résumé, without
+ * the photo. A copy that does not join is taken back at once. Never throws.
+ */
+export async function attachResumeFromConversation(
+  service: SupabaseClient,
+  orgId: string,
+  conversationId: string,
+  mediaFileId: string,
+): Promise<ConversationResume> {
+  try {
+    const { data, error } = await service.rpc("conversation_resume_candidate", {
+      target_org: orgId,
+      target_conversation: conversationId,
+      target_file: mediaFileId,
+    });
+    if (error) return "failed";
+    const found = (data ?? {}) as {
+      ok?: boolean;
+      code?: string;
+      candidate_id?: string;
+      name?: string;
+      mime?: string;
+      storage_path?: string;
+    };
+    if (found.ok !== true) {
+      return found.code === "not_candidate" || found.code === "already_has" || found.code === "not_a_resume"
+        ? found.code
+        : "failed";
+    }
+    if (!found.candidate_id || !found.storage_path || !found.mime) return "failed";
+    const store = supabaseFileStore(service);
+    const bytes = await store.get(found.storage_path);
+    if (!bytes || bytes.byteLength === 0) return "failed";
+    const reserved = await store.reserve({
+      orgId,
+      purpose: "hiring",
+      name: found.name || "curriculo",
+      mime: found.mime,
+      bytes: bytes.byteLength,
+    });
+    if (!reserved.ok)
+      return reserved.code === "type_not_allowed" || reserved.code === "too_large" ? "not_a_resume" : "failed";
+    let joined: ConversationResume = "failed";
+    try {
+      await store.put(reserved.storagePath, bytes, found.mime);
+      const confirmed = await store.confirm(reserved.fileId, await measureFile(bytes));
+      if (!confirmed.ok) {
+        joined = "not_a_resume";
+      } else {
+        const { data: answer, error: joinError } = await service.rpc("candidate_resume_from_conversation", {
+          target_org: orgId,
+          target_candidate: found.candidate_id,
+          target_file: reserved.fileId,
+          target_source_file: mediaFileId,
+        });
+        const code = joinError ? null : ((answer ?? {}) as { code?: string }).code;
+        joined = code === "attached" || code === "not_candidate" || code === "already_has" ? code : "failed";
+      }
+    } catch {
+      joined = "failed";
+    }
+    if (joined !== "attached") {
+      await takeBackFile(store, reserved.fileId, reserved.storagePath);
+      return joined;
+    }
+    soon("resume-reading", () => readResumes(service, Date.now() + 60_000));
+    return "attached";
+  } catch {
+    return "failed";
+  }
 }
 
 /** A round: the résumés that wait, until none waits or the time is up. */

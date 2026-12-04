@@ -118,7 +118,14 @@ const EVENT_KEY: Record<string, string> = {
   not_followed: "vagas-event-not_followed",
   bank_left: "vagas-event-bank_left",
   bank_reused: "vagas-event-bank_reused",
+  resume: "vagas-event-resume",
 };
+
+/** The line of an event: who came by WhatsApp was added by ONE's attendance, with no person to name. */
+const eventKey = (event: { kind: string; data: Record<string, unknown> }) =>
+  event.kind === "added" && event.data.source === "whatsapp"
+    ? "vagas-event-added-whatsapp"
+    : (EVENT_KEY[event.kind] ?? "vagas-event-added");
 
 /** The tint of a criterion's mark on a card: met, not met, or not informed; the number is the criterion's. */
 const MARK_TONE: Record<"met" | "unmet" | "unknown", string> = {
@@ -1037,7 +1044,7 @@ function CandidatePanel({
             </Typography>
             {ready.events.map((event, index) => (
               <Typography key={index} variant="body2" className="text-text-secondary">
-                {t(EVENT_KEY[event.kind] ?? "vagas-event-added", {
+                {t(eventKey(event), {
                   who: event.actor ?? "",
                   to: typeof event.data.to === "string" ? t(`vagas-stage-${event.data.to}`) : "",
                   day: day(event.at),

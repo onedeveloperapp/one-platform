@@ -11603,6 +11603,8 @@
     "vagas-event-not_followed": "Não seguiu, por decisão de {who} em {day}",
     "vagas-event-bank_left": "Saiu do banco de talentos em {day}",
     "vagas-event-bank_reused": "Trazido do banco de talentos por {who} em {day}",
+    "vagas-event-added-whatsapp": "Chegou pelo WhatsApp do escritório em {day}",
+    "vagas-event-resume": "Mandou o currículo pelo WhatsApp em {day}",
     "vagas-move-next": "Passar para {stage}",
     "vagas-not-follow": "Não seguir",
     "vagas-not-followed-done": "{name} não segue na seleção.",
