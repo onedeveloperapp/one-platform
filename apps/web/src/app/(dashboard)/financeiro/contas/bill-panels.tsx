@@ -259,12 +259,14 @@ export function BillPanel({
       onSubmit={() => (stage === "form" ? void save() : undefined)}
       actions={
         <>
+          {/* Two keys: one node would turn the clicked "Preencher à mão" into the submit button during the click, and
+              the browser would then submit the empty form ("Confira o que foi preenchido: Valor", 2026-12-04). */}
           {stage === "form" ? (
-            <Button type="submit" variant="contained" disabled={busy || slot.kind === "sending"}>
+            <Button key="save" type="submit" variant="contained" disabled={busy || slot.kind === "sending"}>
               {busy ? t("finance-saving") : t("finance-save")}
             </Button>
           ) : (
-            <Button variant="outlined" color="grey" onClick={() => setStage("form")}>
+            <Button key="manual" variant="outlined" color="grey" onClick={() => setStage("form")}>
               {t("prefill-manual")}
             </Button>
           )}

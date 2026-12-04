@@ -240,7 +240,7 @@ export default function TasksView({ state }: { state: TasksState }) {
             <Button component={Link} href="/tarefas/pops" variant="outlined" color="grey">
               {t("tasks-pops")}
             </Button>
-            {ready.writable ? (
+            {ready.writable && !nothingAtAll ? (
               <Button variant="contained" onClick={() => setPanel({ taskId: null })}>
                 {t("tasks-new")}
               </Button>
@@ -273,7 +273,6 @@ export default function TasksView({ state }: { state: TasksState }) {
           title={t("tasks-empty-title")}
           description={t("tasks-empty-body")}
           action={ready.writable ? { label: t("tasks-new"), onClick: () => setPanel({ taskId: null }) } : undefined}
-          secondaryAction={{ label: t("tasks-pops"), href: "/tarefas/pops" }}
         />
       ) : (
         <>

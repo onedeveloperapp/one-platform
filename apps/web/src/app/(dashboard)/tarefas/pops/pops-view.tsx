@@ -31,6 +31,7 @@ import SidePanel from "@/components/product/side-panel";
 import StateLine from "@/components/product/state-line";
 import StatusChip from "@/components/product/status-chip";
 import { TILE_TONE, type TileTone } from "@/components/product/tile-tone";
+import { useUnsavedGuard } from "@/components/product/unsaved-guard";
 import IllustrationConfigure from "@/icons/illustrations/illustration-configure";
 import NiCalendarClock from "@/icons/nexture/ni-calendar-clock";
 import NiDocumentFull from "@/icons/nexture/ni-document-full";
@@ -69,6 +70,9 @@ const TRIGGER_KEY: Record<PopTrigger, string> = {
   exit: "pops-trigger-exit",
   manual: "pops-trigger-manual",
 };
+/** Whether a POP's tasks may fall before its day: a deadline's end, an admission or an exit ahead; never a case
+ * already opened nor a POP applied by hand, which start now. */
+const countsBack = (trigger: PopTrigger) => trigger === "deadline" || trigger === "admission" || trigger === "exit";
 const WHO_KEY: Record<PopWho, string> = {
   responsible: "pops-who-responsible",
   case_lawyer: "pops-who-case-lawyer",
@@ -252,7 +256,7 @@ export default function PopsView({ state }: { state: PopsState }) {
         crumbs={crumbs}
         description={t("pops-description")}
         action={
-          ready.canEdit ? (
+          ready.canEdit && ready.pops.length > 0 ? (
             <Button variant="contained" onClick={startNew}>
               {t("pops-new")}
             </Button>
@@ -481,6 +485,10 @@ function PopPanel({
   const [problem, setProblem] = useState<string | null>(null);
   const [slot, setSlot] = useState<SlotState>({ kind: "empty" });
   const [fileName, setFileName] = useState<string | null>(null);
+  // Closing a POP with unsaved steps (typed, or read by ONE from a document) asks first: an Escape in a step's
+  // person field had closed the whole panel and lost a POP read from the firm's procedure (2026-12-04).
+  const guard = useUnsavedGuard(draft, onClose, { busy, active: editable });
+  const close = guard.close;
   // A new POP starts from the firm's own written procedure, when it has one: ONE drafts it, the person checks it.
   const readDocument = async (file: File) => {
     setFileName(file.name);
@@ -554,7 +562,7 @@ function PopPanel({
     <SidePanel
       open
       wide
-      onClose={onClose}
+      onClose={close}
       closeLabel={t("task-panel-close")}
       title={draft.popId ? draft.name || t("pops-panel-title") : t("pops-new")}
       description={draft.popId ? t("pops-panel-changes") : t("pops-panel-new")}
@@ -565,7 +573,7 @@ function PopPanel({
           <Button variant="contained" disabled={busy || !editable} onClick={() => void save()}>
             {t("pops-save")}
           </Button>
-          <Button variant="text" color="grey" disabled={busy} onClick={onClose}>
+          <Button variant="text" color="grey" disabled={busy} onClick={close}>
             {t("task-cancel")}
           </Button>
         </>
@@ -618,11 +626,18 @@ function PopPanel({
             onChange({
               ...draft,
               trigger: event.target.value as PopTrigger,
-              steps: draft.steps.map((step) =>
-                event.target.value !== "deadline" && (step.who === "one" || step.who === "case_lawyer")
-                  ? { ...step, who: "responsible" }
-                  : step,
-              ),
+              steps: draft.steps.map((step) => {
+                const trigger = event.target.value as PopTrigger;
+                const who = trigger !== "deadline" && (step.who === "one" || step.who === "case_lawyer");
+                const back = !countsBack(trigger) && step.direction === "-";
+                return who || back
+                  ? {
+                      ...step,
+                      ...(who ? { who: "responsible" as const } : {}),
+                      ...(back ? { direction: "+" as const } : {}),
+                    }
+                  : step;
+              }),
             })
           }
         >
@@ -652,7 +667,11 @@ function PopPanel({
         {t("pops-steps-title")}
       </Typography>
       <Typography variant="body2" className="text-text-secondary">
-        {draft.trigger === "deadline" ? t("pops-steps-help-deadline") : t("pops-steps-help-event")}
+        {draft.trigger === "deadline"
+          ? t("pops-steps-help-deadline")
+          : countsBack(draft.trigger)
+            ? t("pops-steps-help-event")
+            : t("pops-steps-help-now")}
       </Typography>
       {draft.steps.map((step, index) => (
         <Box key={index} className="border-grey-100 flex flex-col gap-3 rounded-xl border p-3">
@@ -670,7 +689,7 @@ function PopPanel({
               disabled={!editable}
             />
           </Box>
-          <Box className="grid gap-2 sm:grid-cols-[9rem_6rem_auto]">
+          <Box className="grid items-center gap-2 sm:grid-cols-[9rem_6rem_auto]">
             <Select
               size="small"
               value={step.direction}
@@ -679,7 +698,10 @@ function PopPanel({
               disabled={!editable}
             >
               <MenuItem value="+">{t("pops-step-after")}</MenuItem>
-              <MenuItem value="-">{t("pops-step-before")}</MenuItem>
+              {/* A case opened or a POP applied by hand has no day ahead to count back from. */}
+              {countsBack(draft.trigger) || step.direction === "-" ? (
+                <MenuItem value="-">{t("pops-step-before")}</MenuItem>
+              ) : null}
             </Select>
             <TextField
               size="small"
@@ -818,6 +840,7 @@ function PopPanel({
           </Button>
         </Box>
       ) : null}
+      {guard.dialog}
     </SidePanel>
   );
 }

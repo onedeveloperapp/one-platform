@@ -416,12 +416,13 @@ function CostPanel({ caseId, onClose, onSaved }: { caseId: string; onClose: () =
       onSubmit={() => void save()}
       actions={
         <>
+          {/* Two keys, so the clicked "Preencher à mão" never becomes the submit button during its own click. */}
           {stage === "form" ? (
-            <Button type="submit" variant="contained" disabled={busy || reading}>
+            <Button key="save" type="submit" variant="contained" disabled={busy || reading}>
               {t("fees-save")}
             </Button>
           ) : (
-            <Button variant="outlined" color="grey" onClick={() => setStage("form")} disabled={reading}>
+            <Button key="manual" variant="outlined" color="grey" onClick={() => setStage("form")} disabled={reading}>
               {t("prefill-manual")}
             </Button>
           )}

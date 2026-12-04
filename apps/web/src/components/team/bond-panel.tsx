@@ -18,6 +18,7 @@ import {
 import { CpfField } from "@/components/product/fields";
 import SecondFactorPrompt from "@/components/product/second-factor-prompt";
 import SidePanel from "@/components/product/side-panel";
+import { useUnsavedGuard } from "@/components/product/unsaved-guard";
 import NiBriefcase from "@/icons/nexture/ni-briefcase";
 import { saveTeamPerson } from "@/lib/team/actions";
 import { PAY_WAY, TEAM_BONDS, type TeamBond, type TeamMember } from "@/lib/team/people";
@@ -65,6 +66,7 @@ export default function BondPanel({
   const [cpf, setCpf] = useState(member.cpf ?? "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ code: string; field?: string } | null>(null);
+  const guard = useUnsavedGuard({ name, bond, jobTitle, costCenterId, admittedOn, cpf }, onClose, { busy });
   const withAccount = member.userId !== null;
 
   const save = async () => {
@@ -99,7 +101,7 @@ export default function BondPanel({
 
   return (
     <SidePanel
-      onClose={onClose}
+      onClose={guard.close}
       closeLabel={t("equipe-close")}
       icon={<NiBriefcase size="medium" />}
       tone="primary"
@@ -113,7 +115,7 @@ export default function BondPanel({
           <Button type="submit" variant="contained" disabled={busy || !confirmed}>
             {busy ? t("equipe-working") : t("equipe-save")}
           </Button>
-          <Button variant="text" color="grey" onClick={onClose} disabled={busy}>
+          <Button variant="text" color="grey" onClick={guard.close} disabled={busy}>
             {t("equipe-cancel")}
           </Button>
         </>
@@ -212,6 +214,7 @@ export default function BondPanel({
           />
         </Box>
       </Box>
+      {guard.dialog}
     </SidePanel>
   );
 }

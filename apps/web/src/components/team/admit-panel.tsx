@@ -22,6 +22,7 @@ import SecondFactorPrompt from "@/components/product/second-factor-prompt";
 import SidePanel from "@/components/product/side-panel";
 import StateLine from "@/components/product/state-line";
 import { TILE_TONE } from "@/components/product/tile-tone";
+import { useUnsavedGuard } from "@/components/product/unsaved-guard";
 import NiDocumentFull from "@/icons/nexture/ni-document-full";
 import NiUserPlus from "@/icons/nexture/ni-user-plus";
 import { FIRM_FUNCTIONS, type FirmFunction, FUNCTION_LABEL_KEY } from "@/lib/firm/roles";
@@ -114,10 +115,16 @@ export default function AdmitPanel({
   const fieldError = (field: string) =>
     problem?.field === field ? t(FIELD_KEY[field] ?? "equipe-field-error-generic") : undefined;
 
-  const close = () => {
-    dropUnsavedTeam(fileId);
-    onClose();
-  };
+  // Typed fields, or a contract ONE read, are not lost to a stray click outside: closing asks first.
+  const guard = useUnsavedGuard(
+    { fileId, name, admittedOn, jobTitle, cpf, costCenterId, bond, usesOne, email, firmFunction, applyPop },
+    () => {
+      dropUnsavedTeam(fileId);
+      onClose();
+    },
+    { busy },
+  );
+  const close = guard.close;
 
   const sendDocument = async (file: File) => {
     dropUnsavedTeam(fileId);
@@ -442,6 +449,7 @@ export default function AdmitPanel({
           <StateLine tone="info">{t("equipe-no-admission-pop")}</StateLine>
         )}
       </Box>
+      {guard.dialog}
     </SidePanel>
   );
 }

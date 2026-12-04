@@ -28,6 +28,7 @@ import PageHeader from "@/components/product/page-header";
 import SidePanel from "@/components/product/side-panel";
 import StateLine from "@/components/product/state-line";
 import StatusChip from "@/components/product/status-chip";
+import { useUnsavedGuard } from "@/components/product/unsaved-guard";
 import EquipeTabs, { type EquipeTab } from "@/components/team/equipe-tabs";
 import IllustrationAccounts from "@/icons/illustrations/illustration-accounts";
 import NiBriefcase from "@/icons/nexture/ni-briefcase";
@@ -227,7 +228,8 @@ export default function VagasView({ state }: { state: VagasState }) {
             {t("vagas-bank", { count: data.bank.length })}
           </Button>
         ) : null}
-        {manages ? (
+        {/* With no vacancy the empty state carries "Nova vaga": one button, not two. */}
+        {manages && data.vacancies.length > 0 ? (
           <Button variant="contained" onClick={() => setEditing("new")}>
             {t("vagas-new")}
           </Button>
@@ -350,12 +352,13 @@ export default function VagasView({ state }: { state: VagasState }) {
               }}
               onFailed={(code) => enqueueSnackbar(errorText(t, code), { variant: "error" })}
             />
+            {/* The legend's chips carry no number: "1, 2, 3" read as three criteria of a vacancy with two. */}
             <Box className="mt-2 flex flex-wrap items-center gap-3">
-              <MarkChip position={1} state="met" />
+              <MarkChip position={1} state="met" sample />
               <Typography variant="caption">{t("vagas-legend-met")}</Typography>
-              <MarkChip position={2} state="unmet" />
+              <MarkChip position={2} state="unmet" sample />
               <Typography variant="caption">{t("vagas-legend-unmet")}</Typography>
-              <MarkChip position={3} state="unknown" />
+              <MarkChip position={3} state="unknown" sample />
               <Typography variant="caption">{t("vagas-legend-unknown")}</Typography>
               <Typography variant="caption" className="text-text-secondary">
                 {t("vagas-legend-order")}
@@ -438,8 +441,26 @@ export default function VagasView({ state }: { state: VagasState }) {
 }
 
 /** A criterion's mark on a card: its number, in the tint of its state; the words say the state to assistive technology. */
-function MarkChip({ position, state }: { position: number; state: "met" | "unmet" | "unknown" }) {
+function MarkChip({
+  position,
+  state,
+  sample = false,
+}: {
+  position: number;
+  state: "met" | "unmet" | "unknown";
+  /** The legend's own chip: its colour only, read by the words beside it. */
+  sample?: boolean;
+}) {
   const t = useTranslations("product");
+  if (sample) {
+    return (
+      <Box
+        component="span"
+        aria-hidden
+        className={`inline-flex h-6 min-w-6 items-center justify-center rounded-md border px-1 ${MARK_TONE[state]}`}
+      />
+    );
+  }
   return (
     <Box
       component="span"
@@ -567,6 +588,7 @@ function VacancyPanel({
   const [problem, setProblem] = useState<string | null>(null);
   const locked = vacancy !== null && vacancy.status !== "draft";
   const flagged = criteriaProblems(criteria);
+  const guard = useUnsavedGuard({ title, bond, costCenterId, about, criteria, interviewers }, onClose, { busy });
 
   const save = async () => {
     setBusy(true);
@@ -595,7 +617,7 @@ function VacancyPanel({
 
   return (
     <SidePanel
-      onClose={onClose}
+      onClose={guard.close}
       closeLabel={t("equipe-close")}
       icon={<NiBriefcase size="medium" />}
       tone="primary"
@@ -611,7 +633,7 @@ function VacancyPanel({
           <Button type="submit" variant="contained" disabled={busy || title.trim().length < 2}>
             {busy ? t("equipe-working") : t("equipe-save")}
           </Button>
-          <Button variant="text" color="grey" onClick={onClose} disabled={busy}>
+          <Button variant="text" color="grey" onClick={guard.close} disabled={busy}>
             {t("equipe-cancel")}
           </Button>
         </>
@@ -742,6 +764,7 @@ function VacancyPanel({
           </Box>
         ) : null}
       </Box>
+      {guard.dialog}
     </SidePanel>
   );
 }

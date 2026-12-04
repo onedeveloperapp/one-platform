@@ -104,15 +104,19 @@ export default function TaskCardContent({
               ) : undefined
             }
           />
-        ) : (
+        ) : task.ownerName ? (
           <Box
             component="span"
-            title={task.ownerName ?? t("task-nobody")}
-            aria-label={task.ownerName ? t("task-owner-is", { name: task.ownerName }) : t("task-nobody")}
+            title={task.ownerName}
+            aria-label={t("task-owner-is", { name: task.ownerName })}
             className="bg-primary-light/15 text-primary flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
           >
             {initialsOf(task.ownerName)}
           </Box>
+        ) : (
+          // A task nobody holds says so in words: a round "?" read as a person (2026-12-04, the POP's tasks of a case
+          // with no responsible lawyer yet).
+          <StatusChip tone="neutral" label={t("task-nobody-chip")} />
         )}
         {due?.kind === "late" ? (
           <StatusChip tone="attention" label={t("task-late", { count: due.days })} />

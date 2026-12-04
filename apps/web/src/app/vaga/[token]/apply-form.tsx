@@ -7,6 +7,7 @@ import { Alert, Box, Button, Checkbox, FormControlLabel, TextField, Typography }
 
 import { PhoneField } from "@/components/product/fields";
 import OutcomeDialog from "@/components/product/outcome-dialog";
+import StateLine from "@/components/product/state-line";
 import NiCheck from "@/icons/nexture/ni-check";
 import NiClock from "@/icons/nexture/ni-clock";
 import { mimeOf, uploadToSignedUrl } from "@/lib/files/browser-upload";
@@ -47,6 +48,9 @@ export default function ApplyForm({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ code: string; field?: string } | null>(null);
   const [sent, setSent] = useState(false);
+  // Once the dialog is closed the page keeps saying the application went: it had come back as an empty form, as if
+  // nothing had been sent (2026-12-04).
+  const [finished, setFinished] = useState<{ email: string; bank: boolean } | null>(null);
 
   const send = async () => {
     if (!file) {
@@ -95,6 +99,16 @@ export default function ApplyForm({ token }: { token: string }) {
   const fieldError = (field: string) =>
     problem?.field === field ? t(FIELD_KEY[field] ?? "vaga-field-error-generic") : undefined;
   const generic = problem && !problem.field ? t(ERROR_KEY[problem.code] ?? "vaga-error-failed") : null;
+
+  if (finished) {
+    return (
+      <Box className="flex flex-col gap-3" role="status">
+        <StateLine tone="done">{t("vaga-sent-line", { email: finished.email })}</StateLine>
+        <StateLine tone="info">{t("vaga-sent-next")}</StateLine>
+        <StateLine tone="info">{finished.bank ? t("vaga-sent-bank") : t("vaga-sent-no-bank")}</StateLine>
+      </Box>
+    );
+  }
 
   return (
     <Box
@@ -182,11 +196,7 @@ export default function ApplyForm({ token }: { token: string }) {
         closeLabel={t("vaga-sent-close")}
         onClose={() => {
           setSent(false);
-          setName("");
-          setEmail("");
-          setPhone("");
-          setFile(null);
-          setBank(false);
+          setFinished({ email: email.trim(), bank });
         }}
       />
     </Box>

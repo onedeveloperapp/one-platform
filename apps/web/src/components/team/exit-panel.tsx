@@ -8,6 +8,7 @@ import { Alert, Box, Button, Checkbox, FormControlLabel, TextField, Typography }
 import SecondFactorPrompt from "@/components/product/second-factor-prompt";
 import SidePanel from "@/components/product/side-panel";
 import StateLine from "@/components/product/state-line";
+import { useUnsavedGuard } from "@/components/product/unsaved-guard";
 import NiUserMinus from "@/icons/nexture/ni-user-minus";
 import type { Pop } from "@/lib/tasks/tasks";
 import { registerTeamExit } from "@/lib/team/actions";
@@ -52,6 +53,7 @@ export default function ExitPanel({
   const [applyPop, setApplyPop] = useState(pop !== null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ code: string; field?: string } | null>(null);
+  const guard = useUnsavedGuard({ leftOn, reason, applyPop }, onClose, { busy });
 
   const access = member.userId !== null && member.member;
   const now = leftOn <= today;
@@ -89,7 +91,7 @@ export default function ExitPanel({
 
   return (
     <SidePanel
-      onClose={onClose}
+      onClose={guard.close}
       closeLabel={t("equipe-close")}
       icon={<NiUserMinus size="medium" />}
       tone="accent-3"
@@ -103,7 +105,7 @@ export default function ExitPanel({
           <Button type="submit" variant="contained" disabled={busy || !confirmed || reason.trim().length < 3}>
             {busy ? t("equipe-working") : t("equipe-exit-save")}
           </Button>
-          <Button variant="text" color="grey" onClick={onClose} disabled={busy}>
+          <Button variant="text" color="grey" onClick={guard.close} disabled={busy}>
             {t("equipe-cancel")}
           </Button>
         </>
@@ -174,6 +176,7 @@ export default function ExitPanel({
         )}
         <StateLine tone="info">{t("equipe-exit-stays")}</StateLine>
       </Box>
+      {guard.dialog}
     </SidePanel>
   );
 }

@@ -69,8 +69,8 @@
     {
       "name": "NumberCard",
       "from": "@/components/product/number-card",
-      "props": "icon (size medium), tone, label, value (already written: countText), comparison? ({ delta: '+9%' | null, same: 'igual', hoped, text: 'vs 1 a 7 de outubro: 287' }), ratio? ({ part, whole, text: 'de 12 pessoas', label }: the number as a share of a whole, a RatioGauge at the card's right and its x/y in words under the number; the ring hides on a phone), hint?, onClick+pressed | href | neither",
-      "use": "A list's big number with what it was in the same span before (the screen pattern after ADVBox, approved by the owner on 2026-11-07): the icon of what it counts beside a short label, the number, and under it the move and what it is compared with, the card opening the list it counts. Compare only with the same span (the same days of the month before, the end of the same day): a few days against a whole month is a false move. The move is green only when it is the one the card hopes for (more cases filed); any other move is grey, never red. The numbers and moves come from `lib/numbers/compare.ts` (compared, deltaText, isHoped, countText). Two across on a phone, the icon hidden there. The home's counts are a CountList."
+      "props": "icon (size medium), tone, label, value (already written: countText), comparison? ({ delta: '+9%' | null, same: 'igual', hoped, text: 'vs 1 a 7 de outubro: 287' }), ratio? ({ part, whole, text: 'de 12 pessoas', label }: the number as a share of a whole, a RatioGauge at the card's right and its x/y in words under the number; the ring hides on a phone), parts? ([{ key, label, value, comparison? }]: two or three numbers of one measure side by side in place of value, each with its move: the Hoje's time to answer, ONE's and the team's), footnote? (one line under the numbers, which may carry its own link: then no href on the card), hint?, onClick+pressed | href | neither",
+      "use": "A list's big number with what it was in the same span before (the screen pattern after ADVBox, approved by the owner on 2026-11-07): the icon of what it counts beside a short label, the number, and under it the move and what it is compared with, the card opening the list it counts. Compare only with the same span (the same days of the month before, the end of the same day): a few days against a whole month is a false move. The move is green only when it is the one the card hopes for (more cases filed); any other move is grey, never red. The numbers and moves come from `lib/numbers/compare.ts` (compared, deltaText, isHoped, countText). Two across on a phone, the icon hidden there. The Hoje's numbers of the period are NumberCards (2026-12-04); a number whose source is not built is never drawn, never as zero."
     },
     {
       "name": "QuickActionTile",
@@ -89,6 +89,12 @@
       "from": "@/components/product/confirm-action-dialog",
       "props": "title, intro?, consequences[], stays?, staysTitle?, reasonLabel?, reasonPlaceholder?, reasonHelp?, reasonMinLength?, confirmLabel, tone?, onConfirm(reason)->Promise<string|null>, onClose",
       "use": "Any operator action that changes someone else's account. It forces the three things a confirmation owes the reader: what the action DOES (`consequences`), what it deliberately does NOT do (`stays` — half the risk is assuming it reaches further), and a stated reason for the audit trail. Mount it conditionally with a `key` so it never changes identity on the way out. Never ship a destructive action on a bare click."
+    },
+    {
+      "name": "useUnsavedGuard",
+      "from": "@/components/product/unsaved-guard",
+      "props": "current (what the editor holds now), onClose, { busy?, active? } → { close, dialog, dirty }; default export UnsavedDialog(onLeave, onStay)",
+      "use": "Every editor that can lose typed text (a SidePanel of a registration, a draft ONE read from a document): its `close` goes to the X, the backdrop and \"Cancelar\", and asks \"Sair sem salvar?\" when what the panel holds differs from what it opened with; render `dialog` inside the panel. An Escape in a field had closed a POP read from the firm's procedure with nothing asked (2026-12-04)."
     },
     {
       "name": "InfoHint",

@@ -124,6 +124,12 @@ export default function BillsView({ state }: { state: FinanceState }) {
   const [importing, setImporting] = useState(false);
   const [reminding, setReminding] = useState<FinanceBill | null>(null);
   const [reminded, setReminded] = useState<string | null>(null);
+  // What the last "Nova conta" saved, said where the person acted; the list turns to the view that shows it.
+  const [saved, setSaved] = useState<string | null>(null);
+  const write = (next: Writing) => {
+    setSaved(null);
+    setWriting(next);
+  };
   const day = today();
   const bills = useMemo(() => (state.kind === "ready" ? (state.bills ?? []) : []), [state]);
   const shown = useMemo(() => {
@@ -351,7 +357,7 @@ export default function BillsView({ state }: { state: FinanceState }) {
           ...receiptAction(bill),
           ...splitAction(bill),
           ...(bill.paidCents === 0
-            ? [{ key: "edit", label: t("finance-bill-edit"), onClick: () => setWriting({ kind: "edit", bill }) }]
+            ? [{ key: "edit", label: t("finance-bill-edit"), onClick: () => write({ kind: "edit", bill }) }]
             : []),
           { key: "renegotiate", label: t("finance-bill-renegotiate"), onClick: () => setRenegotiating(bill) },
           { key: "cancel", label: t("finance-bill-cancel"), onClick: () => setClosing({ bill, how: "cancelled" }) },
@@ -436,12 +442,12 @@ export default function BillsView({ state }: { state: FinanceState }) {
                   {
                     key: "pay",
                     label: t("finance-bill-new-pay"),
-                    onClick: () => setWriting({ kind: "new", direction: "pay" }),
+                    onClick: () => write({ kind: "new", direction: "pay" }),
                   },
                   {
                     key: "receive",
                     label: t("finance-bill-new-receive"),
-                    onClick: () => setWriting({ kind: "new", direction: "receive" }),
+                    onClick: () => write({ kind: "new", direction: "receive" }),
                   },
                 ],
               }
@@ -560,6 +566,11 @@ export default function BillsView({ state }: { state: FinanceState }) {
           {note}
         </Alert>
       ) : null}
+      {saved ? (
+        <Box role="status">
+          <StateLine tone="done">{saved}</StateLine>
+        </Box>
+      ) : null}
       <Card>
         <CardContent>
           {shown.length === 0 ? (
@@ -676,7 +687,13 @@ export default function BillsView({ state }: { state: FinanceState }) {
           bill={writing.kind === "edit" ? writing.bill : null}
           registrations={state.registrations}
           onClose={() => setWriting(null)}
-          onSaved={() => {
+          onSaved={(months) => {
+            if (writing.kind === "new") {
+              // A bill to receive saved while "A pagar" was open had vanished into a view that does not list it.
+              setView(writing.direction === "receive" ? "receber" : "pagar");
+              setSearch("");
+              setSaved(t("finance-bill-saved", { months }));
+            } else setSaved(t("finance-bill-changed"));
             setWriting(null);
             router.refresh();
           }}

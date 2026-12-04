@@ -118,6 +118,10 @@ Distilled from the gamification research — most of it is a WARNING:
 
 ## Lists, counts and the latest few
 
+- **What was just made is shown where it is.** After a "New" saves, the list turns to the view that holds the new record (its search cleared) and says it was saved there; a record saved while another view was open vanished into a list that does not show it, under "nothing in this view".
+- **A menu offers only what the record can still take.** An act the record already took (an exit registered, a document signed) is said on the row and leaves the menu, unless the system accepts it again: offered anyway, it only reached the database's refusal.
+- **A table of many values becomes a block per row on a phone.** Where a row carries more values than a phone's width (a payroll's gross, charges, benefits and net beside the name and the bond), the narrow layout lists each row as a block with its values under their names; the table cut the last columns off with nothing saying the row went on.
+
 - **A configuration says what is in force for each use, before its list.** Where the product picks one of several records for each use (the template it writes each kind of document from, the paper it sends), the screen opens on one tile per use with the record in force, whether it is the account's own or the product's default, and the way to send the account's own; a use the product splits further (by the kind of case, by the kind of document within it) says its split on the tile. What waits for a person (a question, a result to check, a refusal, a gap) comes first, one line and one button each; the full list after. Failure this prevents: a library listed every template with its chips while nobody could tell which one the product wrote each document from, nor where to replace it.
 - **A screen says each thing once.** Two sections fed by the same counts split them, never repeat them: the list of what is late or blocks the work names its items one by one, and the tiles beside it keep only the rest (what falls today, what is good to look at). An empty state ("nothing waits") never sits beside a list that holds items, nor beside the error that says a read failed; and a reminder waits while a checklist on the same screen already asks the same thing. Failure this prevents: a home that listed approvals, publications and overdue deadlines in its "act now" list and again as tiles under "what waits for you", and said "nothing waits" under a list of blocked cases.
 - **A count counts what its list shows.** A tile, badge or heading count beside a list has the list's scope and filters. A count that leaves something out on purpose (only what still needs action) says so in its label, and never decides whether the list shows. Failure this prevents: a page decided "nothing here yet" from a count that left out items already handed on, and hid the account's only item, which the list itself still held.
@@ -189,7 +193,8 @@ Distilled from the gamification research — most of it is a WARNING:
 
 ## Never lose what the person typed
 
-- An editor or a dialog with unsaved input asks before closing; a background refresh never closes or resets it; what was typed is kept in the tab and offered back when it is opened again.
+- An editor or a dialog with unsaved input asks before closing; a background refresh never closes or resets it; what was typed is kept in the tab and offered back when it is opened again. What the product filled from a document counts as typed. One shared guard does it for every panel (its close on the X, the backdrop, the Escape and "Cancel"), never a copy per screen: the panels written without one closed a procedure the product had just read, at an Escape in one of its fields.
+- **A form that was sent keeps saying so.** Once the outcome dialog closes, the page shows what went (and to which address), never the empty form again: an applicant who closed "Application sent" found the blank form and could not tell whether it had gone.
 - A side trip to settle a prerequisite returns to the form with what was typed (`product-verify` walks it).
 
 ## Words, colour and time
@@ -197,6 +202,8 @@ Distilled from the gamification research — most of it is a WARNING:
 - **Hues go on icons, bars and fills; words keep the text colours**: a palette hue rarely reaches 4.5:1 as small text on a light ground.
 - **Red is for failure and risk only.** What the person should look at or do takes the attention accent; under way, amber; done, green; information, grey. Every state is said in words too, never by colour alone.
 - **A missing value hides its line**: never print "—", "null" or an empty label in its place.
+- **A disabled primary says what holds it**, in a line beside it ("Answer the line above first"); and nobody is a round "?": a record with no owner says so in words.
+- **A legend's sample carries no data.** A chip that shows what a colour means has no number nor name of its own: legend chips numbered 1, 2 and 3 read as three criteria of a vacancy that had two.
 - **One name for the one doing the work.** The product's automated work is said under one name everywhere on the team's screens ("the product checks", "the product writes"), never the product in one card and "the AI" in the next; a decision the product took alone is marked as its own, with "it may err" beside it.
 - **A manual change of a record's stage is the exception, and says what it switches off.** Where the product moves the stage by itself, changing it by hand lives in a quick-actions menu, the dialog says per destination what changes (the outsider's link stops taking files, the product stops carrying the record, readings and notices stop), and the outcome is confirmed in front of the person.
 - **A time carries its zone**: said in the zone of the place it belongs to (a court, an airport, a store), the zone named when it may not be the reader's.
@@ -213,6 +220,7 @@ Distilled from the gamification research — most of it is a WARNING:
 - **A component that reads its own data takes an optional first read as a prop** (`initial`): a server page can hand it one, and a preview or a test draws it from fixtures without a session.
 - **A field of the app's frame is never a login to the browser, and opens only for the person in it.** A search in the header is `type="search"` with `autocomplete="off"`, its list opens only while the field has the focus, and a change that arrives with nobody in the field (the browser's autofill) is refused, the controlled value staying as it was; a popper's layer sits above a side panel's, so a list opened by itself covers whatever opens next.
 - **A server action is a public endpoint**: validate every argument as if a stranger sent it, and check the caller's right to act again inside it.
+- **A button never becomes the form's submit button in its own place.** Where a stage swaps "Fill in by hand" for "Save" (`type="submit"`) in the same slot of a ternary, React keeps the one DOM node, its type turns to submit during the click, and the browser submits the empty form: the panel opened by hand on a red "check what was filled: Value". Give the two buttons distinct `key`s, or keep them in different places.
 
 ## Forms & semantic fields
 

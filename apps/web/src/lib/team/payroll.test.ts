@@ -114,11 +114,13 @@ describe("the months of the payroll", () => {
     expect(recentMonths("2026-02-03", 3)).toEqual(["2026-02-01", "2026-01-01", "2025-12-01"]);
   });
 
-  it("proposes the fifth working day of the next month, Saturdays counted and Sundays not", () => {
+  it("proposes the fifth working day of the next month, Saturdays counted and Sundays and national holidays not", () => {
     // December 2026 starts on a Tuesday: 1, 2, 3, 4 and 5 (a Saturday).
     expect(fifthWorkingDay("2026-11-01")).toBe("2026-12-05");
-    // January 2027 starts on a Friday: 1, 2 (Saturday), 4, 5, 6.
-    expect(fifthWorkingDay("2026-12-01")).toBe("2027-01-06");
+    // January 2027 starts on a Friday, a national holiday: 2 (Saturday), 4, 5, 6, 7.
+    expect(fifthWorkingDay("2026-12-01")).toBe("2027-01-07");
+    // May 2027: the 1st (Saturday) is Labour Day, the 2nd a Sunday: 3, 4, 5, 6, 7.
+    expect(fifthWorkingDay("2027-04-01")).toBe("2027-05-07");
   });
 });
 

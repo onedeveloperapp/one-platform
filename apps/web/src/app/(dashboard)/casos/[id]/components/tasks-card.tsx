@@ -2,7 +2,7 @@
 
 import type { CaseState } from "../case-types";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Alert, Box, Button, FormControl, InputLabel, MenuItem, Select } from "@mui/material";
 
@@ -19,7 +19,7 @@ import NiLoader from "@/icons/nexture/ni-loader";
 import NiUsers from "@/icons/nexture/ni-users";
 import { updateCase } from "@/lib/cases/actions";
 import { opensOnArrival } from "@/lib/cases/sections";
-import { applyPop } from "@/lib/tasks/actions";
+import { applyPop, askCaseOnboarding } from "@/lib/tasks/actions";
 import { type TaskCard, taskDue } from "@/lib/tasks/tasks";
 import { formatDayBr } from "@flyee/rules/person";
 
@@ -47,6 +47,26 @@ export default function TasksCard({
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const tasks = state.tasks;
+  // The client's onboarding ONE owes this case (the firm's POP of a case opened) is asked for by the open screen,
+  // once, instead of waiting for the clock's next round: a case just opened showed "Nenhuma tarefa" for up to ten
+  // minutes (2026-12-04). The database applies it once, whoever asks.
+  const onboardingAsked = useRef(false);
+  const owesOnboarding =
+    !!tasks &&
+    !state.supportVisit &&
+    tasks.open.length === 0 &&
+    tasks.doneTotal === 0 &&
+    !tasks.runs.some((run) => run.trigger === "case_opened");
+  const caseId = state.case.id;
+  useEffect(() => {
+    if (!owesOnboarding || onboardingAsked.current) return;
+    onboardingAsked.current = true;
+    void askCaseOnboarding(caseId)
+      .then((answer) => {
+        if (answer.applied) onChanged();
+      })
+      .catch(() => undefined);
+  }, [owesOnboarding, caseId, onChanged]);
 
   if (!tasks) {
     return (

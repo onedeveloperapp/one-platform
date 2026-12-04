@@ -5,8 +5,11 @@ import { revalidatePath } from "next/cache";
 import { todayInBrasilia } from "@/lib/deadlines/deadlines";
 import { getMemberContext } from "@/lib/member/context";
 import { notifyLocalized } from "@/lib/notifications";
+import { applyCaseOpeningOf } from "@/lib/tasks/pops-work";
 import { type PopProposal, proposalsFor } from "@/lib/tasks/proposals";
 import { isPopTrigger, popDays, type PopPlace, type PopStep, type PopTrigger, readPopSteps } from "@/lib/tasks/tasks";
+import { isSupportVisit } from "@/lib/whatsapp/session";
+import { createServiceClient } from "@flyee/auth/service";
 
 /**
  * What a person of the firm does with its tasks and its POPs (migration 0320). Every rule is the database's: the firm,
@@ -272,6 +275,28 @@ export async function archivePop(input: { popId: string; reason: string | null }
  * Applies a POP: to a confirmed deadline, with ONE's proposal of it counted again here on the court's calendar; or to
  * a case by hand, its days from today on the case's own calendar; or to nothing (an internal routine).
  */
+/**
+ * The client's onboarding ONE owes a case, asked for by the case's screen when its card of tasks is empty: the POP of
+ * a case opened the clock would apply on its next round (every ten minutes), applied now. Nothing is decided here: the
+ * case must be the firm's, read under the person's own session; a support visit asks for nothing; the database
+ * applies a case's POP once, whoever asks twice.
+ */
+export async function askCaseOnboarding(caseId: string): Promise<{ applied: boolean }> {
+  const context = await firm();
+  if (!context?.firm || typeof caseId !== "string" || !UUID.test(caseId)) return { applied: false };
+  if (await isSupportVisit()) return { applied: false };
+  const { data, error } = await context.supabase
+    .from("cases")
+    .select("id")
+    .eq("id", caseId)
+    .eq("org_id", context.firm.id)
+    .maybeSingle();
+  if (error || !data) return { applied: false };
+  const outcome = await applyCaseOpeningOf(createServiceClient(), caseId);
+  if (outcome === "applied") refresh(caseId);
+  return { applied: outcome === "applied" };
+}
+
 export async function applyPop(input: {
   popId: string;
   deadlineId?: string | null;

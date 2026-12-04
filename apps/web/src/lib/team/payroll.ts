@@ -1,5 +1,6 @@
 import { isTeamBond, type TeamBond } from "@/lib/team/people";
 import { isValidCpf, onlyDigits } from "@flyee/fields";
+import { nationalHoliday } from "@flyee/rules/deadlines";
 
 /**
  * The month's payroll (migration 0323): what `firm_payroll` answers, what ONE read of the accountant's report
@@ -199,15 +200,16 @@ export function recentMonths(today: string, count = 12): string[] {
 
 /**
  * The day of pay a closing proposes: the fifth working day of the month after the payroll's (CLT, art. 459, § 1º),
- * counting Monday to Saturday as the law does and skipping Sundays only; the person changes it where the firm pays
- * on another day or a holiday falls in between.
+ * counting Monday to Saturday as the law does and skipping Sundays and the national holidays of federal law (the
+ * rule of the deadlines, `nationalHoliday`); the person changes it where the firm pays on another day or a holiday
+ * of its city falls in between. December's payroll had been proposed for 6 January, counting the 1st.
  */
 export function fifthWorkingDay(month: string): string {
   const [year, number] = [Number(month.slice(0, 4)), Number(month.slice(5, 7))];
   const day = new Date(Date.UTC(number === 12 ? year + 1 : year, number === 12 ? 0 : number, 1, 12));
   let counted = 0;
   for (;;) {
-    if (day.getUTCDay() !== 0) counted += 1;
+    if (day.getUTCDay() !== 0 && nationalHoliday(day.toISOString().slice(0, 10)) === null) counted += 1;
     if (counted === 5) return day.toISOString().slice(0, 10);
     day.setUTCDate(day.getUTCDate() + 1);
   }

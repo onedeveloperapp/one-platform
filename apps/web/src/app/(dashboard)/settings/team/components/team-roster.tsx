@@ -162,7 +162,8 @@ export default function TeamRoster({
   const manager = data.me.role !== "member";
   const used = data.people.length;
   const reserved = data.invitations.length;
-  const alone = used === 1 && reserved === 0;
+  // Alone only while nobody else is on the Time either: the line had shown beside an employee with no account.
+  const alone = used === 1 && reserved === 0 && (time?.outside.length ?? 0) === 0;
   const showsInvitations = view === "convites";
   const outside = !showsInvitations && time && view === "todos" ? time.outside : [];
   const empty = showsInvitations ? invitations.length === 0 : people.length === 0 && outside.length === 0;
@@ -295,7 +296,10 @@ export default function TeamRoster({
                 person={person}
                 member={time?.accounts.get(person.userId) ?? null}
                 self={person.userId === data.me.userId}
-                actions={actionsFor(data.me, person, Boolean(time))}
+                actions={actionsFor(data.me, person, Boolean(time)).filter(
+                  // An exit already registered is not registered again (the database refuses it: already_left).
+                  (kind) => kind !== "exit" || !time?.accounts.get(person.userId)?.leftOn,
+                )}
                 onAction={(kind) => {
                   const member = time?.accounts.get(person.userId);
                   if (kind === "bond" && member) return time?.onBond(member);
@@ -725,9 +729,7 @@ function OutsideRow({
             />
           ) : member.email ? (
             <StatusChip tone="attention" label={t("equipe-invitation-ended")} />
-          ) : (
-            <StatusChip tone="neutral" label={t("equipe-no-account-chip")} />
-          )}
+          ) : null}
         </Box>
         <TimeLines member={member} />
       </Box>
@@ -736,7 +738,12 @@ function OutsideRow({
           label={t("team-person-actions", { name: member.name })}
           actions={[
             { key: "bond", label: t("equipe-action-bond"), icon: <NiBriefcase size="medium" />, onClick: onBond },
-            { key: "exit", label: t("equipe-action-exit"), icon: <NiUserMinus size="medium" />, onClick: onExit },
+            // An exit already registered is said in the row ("Sai em"), never offered again: the database refuses it.
+            ...(member.leftOn
+              ? []
+              : [
+                  { key: "exit", label: t("equipe-action-exit"), icon: <NiUserMinus size="medium" />, onClick: onExit },
+                ]),
           ]}
         />
       ) : null}

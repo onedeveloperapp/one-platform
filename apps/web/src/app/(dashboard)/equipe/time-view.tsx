@@ -155,8 +155,9 @@ export default function TimeView({ state, tabs }: { state: TeamState; tabs: Equi
       ) : null}
 
       <Grid size={12} container spacing={2.5}>
-        {cards.map((key) => (
-          <Grid key={key} size={{ xs: 6, sm: 4 }}>
+        {cards.map((key, index) => (
+          // An odd last tile takes the phone's row: three tiles had left one in half a row (2026-12-04).
+          <Grid key={key} size={{ xs: cards.length % 2 === 1 && index === cards.length - 1 ? 12 : 6, sm: 4 }}>
             <NumberCard
               icon={CARD[key].icon}
               tone={CARD[key].tone}

@@ -60,6 +60,10 @@ export type FolhaState =
       tabs: EquipeTab[];
       payroll: PayrollMonth;
       factor: "ok" | "challenge" | "missing";
+      /** The firm's books are not opened yet: no payroll goes to them. */
+      booksClosed: boolean;
+      /** The person configures the finance, where the books are opened. */
+      opensBooks: boolean;
     }
   | { kind: "not-allowed" }
   | { kind: "no-firm" }
@@ -212,6 +216,37 @@ export default function FolhaView({ state }: { state: FolhaState }) {
     }
   };
 
+  // A line's menu, the same in the table and in the phone's list.
+  const lineMenu = (line: PayrollLine) => (
+    <QuickActions
+      label={t("folha-line-actions", { name: line.person ?? line.reportName })}
+      actions={[
+        { key: "type", label: t("folha-type"), onClick: () => setEditing(line) },
+        line.setAside
+          ? {
+              key: "back",
+              label: t("folha-back"),
+              onClick: () =>
+                void act(
+                  line.id,
+                  () => savePayrollLine({ lineId: line.id, setAside: false }),
+                  t("folha-back-done", { name: line.reportName }),
+                ),
+            }
+          : {
+              key: "aside",
+              label: t("folha-set-aside"),
+              onClick: () =>
+                void act(
+                  line.id,
+                  () => savePayrollLine({ lineId: line.id, setAside: true }),
+                  t("folha-set-aside-done", { name: line.reportName }),
+                ),
+            },
+      ]}
+    />
+  );
+
   const openReport = async () => {
     if (!payroll.state?.fileId) return;
     const link = await openPayrollReport(payroll.state.fileId);
@@ -266,62 +301,66 @@ export default function FolhaView({ state }: { state: FolhaState }) {
 
             {/* What is owed first, one line each with its button. */}
             {standing.kind === "check"
-              ? standing.unmatched.map((line) => (
-                  <StateLine
-                    key={line.id}
-                    tone="attention"
-                    action={
-                      writes ? (
-                        <QuickActions
-                          label={t("folha-unmatched-actions", { name: line.reportName })}
-                          actions={[
-                            {
-                              key: "include",
-                              label: t("folha-include"),
-                              onClick: () =>
-                                void act(
-                                  line.id,
-                                  () => savePayrollLine({ lineId: line.id, include: { bond: "empregado" } }),
-                                  t("folha-included", { name: line.reportName }),
-                                ),
-                              disabled: busy !== null,
-                            },
-                            {
-                              key: "intern",
-                              label: t("folha-include-intern"),
-                              onClick: () =>
-                                void act(
-                                  line.id,
-                                  () => savePayrollLine({ lineId: line.id, include: { bond: "estagiario" } }),
-                                  t("folha-included", { name: line.reportName }),
-                                ),
-                              disabled: busy !== null,
-                            },
-                            {
-                              key: "match",
-                              label: t("folha-match"),
-                              onClick: () => setEditing(line),
-                              disabled: busy !== null,
-                            },
-                            {
-                              key: "aside",
-                              label: t("folha-set-aside"),
-                              onClick: () =>
-                                void act(
-                                  line.id,
-                                  () => savePayrollLine({ lineId: line.id, setAside: true }),
-                                  t("folha-set-aside-done", { name: line.reportName }),
-                                ),
-                              disabled: busy !== null,
-                            },
-                          ]}
-                        />
-                      ) : undefined
-                    }
-                  >
-                    {t("folha-unmatched", { name: line.reportName })}
-                  </StateLine>
-                ))
+              ? standing.unmatched.map((line) => {
+                  const include = () =>
+                    void act(
+                      line.id,
+                      () => savePayrollLine({ lineId: line.id, include: { bond: "empregado" } }),
+                      t("folha-included", { name: line.reportName }),
+                    );
+                  return (
+                    <StateLine
+                      key={line.id}
+                      tone="attention"
+                      action={
+                        writes ? (
+                          // The likely answer in sight, the other three one click away (2026-12-04: the four had all
+                          // hidden in the menu, so the line showed no way to answer it).
+                          <Box className="flex items-center gap-1">
+                            <Button size="small" variant="text" onClick={include} disabled={busy !== null}>
+                              {t("folha-include")}
+                            </Button>
+                            <QuickActions
+                              label={t("folha-unmatched-actions", { name: line.reportName })}
+                              actions={[
+                                {
+                                  key: "intern",
+                                  label: t("folha-include-intern"),
+                                  onClick: () =>
+                                    void act(
+                                      line.id,
+                                      () => savePayrollLine({ lineId: line.id, include: { bond: "estagiario" } }),
+                                      t("folha-included", { name: line.reportName }),
+                                    ),
+                                  disabled: busy !== null,
+                                },
+                                {
+                                  key: "match",
+                                  label: t("folha-match"),
+                                  onClick: () => setEditing(line),
+                                  disabled: busy !== null,
+                                },
+                                {
+                                  key: "aside",
+                                  label: t("folha-set-aside"),
+                                  onClick: () =>
+                                    void act(
+                                      line.id,
+                                      () => savePayrollLine({ lineId: line.id, setAside: true }),
+                                      t("folha-set-aside-done", { name: line.reportName }),
+                                    ),
+                                  disabled: busy !== null,
+                                },
+                              ]}
+                            />
+                          </Box>
+                        ) : undefined
+                      }
+                    >
+                      {t("folha-unmatched", { name: line.reportName })}
+                    </StateLine>
+                  );
+                })
               : null}
             {standing.kind === "check"
               ? standing.missingValues.map((line) => (
@@ -376,7 +415,7 @@ export default function FolhaView({ state }: { state: FolhaState }) {
               <StateLine
                 tone="done"
                 action={
-                  payroll.state.fileId ? (
+                  payroll.state.fileId && !(standing.kind === "check" && standing.read > 0) ? (
                     <Button size="small" variant="text" onClick={() => void openReport()}>
                       {t("folha-see-report")}
                     </Button>
@@ -411,19 +450,35 @@ export default function FolhaView({ state }: { state: FolhaState }) {
             ) : null}
 
             {standing.kind === "empty" && !writes ? (
-              <EmptyState
-                titleAs="h3"
-                illustration={<IllustrationDocumentation />}
-                layout="row"
-                framed={false}
-                title={t("folha-empty-title")}
-                description={t("folha-empty-body")}
-              />
+              state.booksClosed ? (
+                <EmptyState
+                  titleAs="h3"
+                  illustration={<IllustrationDocumentation />}
+                  layout="row"
+                  framed={false}
+                  title={t("folha-books-closed-title")}
+                  description={t(state.opensBooks ? "folha-books-closed-body" : "folha-books-closed-body-ask")}
+                  action={
+                    state.opensBooks
+                      ? { label: t("folha-books-closed-action"), href: "/financeiro/configuracao" }
+                      : undefined
+                  }
+                />
+              ) : (
+                <EmptyState
+                  titleAs="h3"
+                  illustration={<IllustrationDocumentation />}
+                  layout="row"
+                  framed={false}
+                  title={t("folha-empty-title")}
+                  description={t("folha-empty-body")}
+                />
+              )
             ) : null}
 
             {/* The month's people and values. */}
             {payroll.lines.length > 0 ? (
-              <Box className="overflow-x-auto">
+              <Box className="hidden overflow-x-auto lg:block">
                 <Table size="small" aria-label={t("folha-title", { month: name })}>
                   <TableHead>
                     <TableRow>
@@ -470,35 +525,7 @@ export default function FolhaView({ state }: { state: FolhaState }) {
                           </TableCell>
                         ))}
                         {writes && standing.kind === "check" ? (
-                          <TableCell align="right">
-                            <QuickActions
-                              label={t("folha-line-actions", { name: line.person ?? line.reportName })}
-                              actions={[
-                                { key: "type", label: t("folha-type"), onClick: () => setEditing(line) },
-                                line.setAside
-                                  ? {
-                                      key: "back",
-                                      label: t("folha-back"),
-                                      onClick: () =>
-                                        void act(
-                                          line.id,
-                                          () => savePayrollLine({ lineId: line.id, setAside: false }),
-                                          t("folha-back-done", { name: line.reportName }),
-                                        ),
-                                    }
-                                  : {
-                                      key: "aside",
-                                      label: t("folha-set-aside"),
-                                      onClick: () =>
-                                        void act(
-                                          line.id,
-                                          () => savePayrollLine({ lineId: line.id, setAside: true }),
-                                          t("folha-set-aside-done", { name: line.reportName }),
-                                        ),
-                                    },
-                              ]}
-                            />
-                          </TableCell>
+                          <TableCell align="right">{lineMenu(line)}</TableCell>
                         ) : null}
                       </TableRow>
                     ))}
@@ -522,6 +549,76 @@ export default function FolhaView({ state }: { state: FolhaState }) {
               </Box>
             ) : null}
 
+            {/* On a phone, each person a block with the four values under their names: the table cut the net pay
+                off the screen with nothing saying it went on (2026-12-04). */}
+            {payroll.lines.length > 0 ? (
+              <Box
+                component="ul"
+                className="m-0 flex list-none flex-col p-0 lg:hidden"
+                aria-label={t("folha-title", { month: name })}
+              >
+                {payroll.lines.map((line) => (
+                  <Box
+                    component="li"
+                    key={line.id}
+                    className={`border-grey-100 flex flex-col gap-2 border-b py-3 last:border-b-0 ${line.setAside ? "opacity-60" : ""}`}
+                  >
+                    <Box className="flex items-start justify-between gap-2">
+                      <Box className="flex min-w-0 flex-col">
+                        <Typography variant="body2" className="font-semibold">
+                          {line.person ?? line.reportName}
+                        </Typography>
+                        <Typography variant="caption" className="text-text-secondary">
+                          {line.setAside
+                            ? t("folha-line-aside")
+                            : line.personId === null
+                              ? t("folha-line-not-in-team")
+                              : [line.bond ? t(`equipe-bond-${line.bond}`) : null, line.costCenter]
+                                  .filter(Boolean)
+                                  .join(", ")}
+                        </Typography>
+                      </Box>
+                      {writes && standing.kind === "check" ? lineMenu(line) : null}
+                    </Box>
+                    <Box className="grid grid-cols-2 gap-x-4 gap-y-1">
+                      {PAYROLL_VALUES.map((value) => (
+                        <Box key={value} className="flex flex-col">
+                          <Typography variant="caption" className="text-text-secondary">
+                            {t(`folha-col-${value}`)}
+                          </Typography>
+                          <Typography variant="body2">
+                            {line.cents[value] === null ? "" : formatCents(line.cents[value] ?? 0)}
+                            {line.read.includes(value) && standing.kind === "check" ? (
+                              <Typography component="span" variant="caption" className="text-text-secondary ml-1">
+                                {t("folha-read-mark")}
+                              </Typography>
+                            ) : null}
+                          </Typography>
+                        </Box>
+                      ))}
+                    </Box>
+                  </Box>
+                ))}
+                <Box component="li" className="flex flex-col gap-2 pt-3">
+                  <Typography variant="body2" className="font-semibold">
+                    {t("folha-total")}
+                  </Typography>
+                  <Box className="grid grid-cols-2 gap-x-4 gap-y-1">
+                    {PAYROLL_VALUES.map((value) => (
+                      <Box key={value} className="flex flex-col">
+                        <Typography variant="caption" className="text-text-secondary">
+                          {t(`folha-col-${value}`)}
+                        </Typography>
+                        <Typography variant="body2" className="font-semibold">
+                          {formatCents(totals[value])}
+                        </Typography>
+                      </Box>
+                    ))}
+                  </Box>
+                </Box>
+              </Box>
+            ) : null}
+
             {payroll.missing.length > 0 && standing.kind !== "empty" ? (
               <Box className="flex flex-col gap-1">
                 {payroll.missing.map((person) => (
@@ -536,7 +633,7 @@ export default function FolhaView({ state }: { state: FolhaState }) {
             {standing.kind !== "empty" ? <StateLine tone="info">{t("folha-who-else")}</StateLine> : null}
 
             {writes && standing.kind === "check" ? (
-              <Box>
+              <Box className="flex flex-wrap items-center gap-3">
                 <Button
                   variant="contained"
                   disabled={
@@ -549,6 +646,16 @@ export default function FolhaView({ state }: { state: FolhaState }) {
                 >
                   {t("folha-close", { month: name })}
                 </Button>
+                {/* A disabled close says what holds it: the lines above, one by one. */}
+                {standing.unmatched.length + standing.missingValues.length > 0 ? (
+                  <Typography variant="body2" className="text-text-secondary">
+                    {t("folha-close-held", { count: standing.unmatched.length + standing.missingValues.length })}
+                  </Typography>
+                ) : live.length === 0 ? (
+                  <Typography variant="body2" className="text-text-secondary">
+                    {t("folha-close-nobody")}
+                  </Typography>
+                ) : null}
               </Box>
             ) : null}
           </CardContent>
