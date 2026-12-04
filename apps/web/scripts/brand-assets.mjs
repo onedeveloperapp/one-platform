@@ -11,6 +11,9 @@
  *   public/brand/one-mark.png          512x512, transparent corners. BRAND.mark:
  *                                      the icon a search engine reads, the
  *                                      Organization logo and the social card.
+ *   public/brand/one-mark-192.png      192x192, transparent corners: the
+ *                                      installed app's icon (`/one.webmanifest`),
+ *                                      beside the 512 one.
  *   public/brand/apple-touch-icon.png  180x180, full bleed. iOS paints black
  *                                      behind transparent pixels and applies
  *                                      its own mask, so this one has no corners.
@@ -107,6 +110,7 @@ const write = (path, bytes) => {
 };
 
 write("brand/one-mark.png", await (await render(MASTERS.dark, 512)).png({ compressionLevel: 9 }).toBuffer());
+write("brand/one-mark-192.png", await (await render(MASTERS.dark, 192)).png({ compressionLevel: 9 }).toBuffer());
 
 // The tile colour is read from the art (top edge, centre), so a new master
 // carries its own colour here without an edit.

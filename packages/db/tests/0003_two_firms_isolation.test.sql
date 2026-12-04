@@ -545,6 +545,23 @@ insert into public.chatwoot_rooms (id, org_id, name) values
 insert into public.chatwoot_room_members (room_id, org_id, user_id) values
   ('e2380000-0000-4000-8000-00000000000a', 'b1000000-0000-4000-8000-00000000000a', 'a1000000-0000-4000-8000-000000000001'),
   ('e2380000-0000-4000-8000-00000000000b', 'b1000000-0000-4000-8000-00000000000b', 'a1000000-0000-4000-8000-000000000004');
+-- The attendance screen (0327 to 0329): a note, a quick reply and a text left for later in each firm's conversation,
+-- and a message in each firm's room with its owner's read of it.
+insert into public.wa_conversation_notes (org_id, conversation_id, author_id, body) values
+  ('b1000000-0000-4000-8000-00000000000a', 'f2000000-0000-4000-8000-00000000000a', 'a1000000-0000-4000-8000-000000000001', 'Nota de teste.'),
+  ('b1000000-0000-4000-8000-00000000000b', 'f2000000-0000-4000-8000-00000000000b', 'a1000000-0000-4000-8000-000000000004', 'Nota de teste.');
+insert into public.wa_quick_replies (org_id, shortcut, body) values
+  ('b1000000-0000-4000-8000-00000000000a', 'documentos', 'Texto de teste.'),
+  ('b1000000-0000-4000-8000-00000000000b', 'documentos', 'Texto de teste.');
+insert into public.wa_scheduled_messages (org_id, conversation_id, author_id, body, send_at) values
+  ('b1000000-0000-4000-8000-00000000000a', 'f2000000-0000-4000-8000-00000000000a', 'a1000000-0000-4000-8000-000000000001', 'Texto de teste.', now() + interval '1 day'),
+  ('b1000000-0000-4000-8000-00000000000b', 'f2000000-0000-4000-8000-00000000000b', 'a1000000-0000-4000-8000-000000000004', 'Texto de teste.', now() + interval '1 day');
+insert into public.team_room_messages (org_id, room_id, author_id, body) values
+  ('b1000000-0000-4000-8000-00000000000a', 'e2380000-0000-4000-8000-00000000000a', 'a1000000-0000-4000-8000-000000000001', 'Mensagem de teste.'),
+  ('b1000000-0000-4000-8000-00000000000b', 'e2380000-0000-4000-8000-00000000000b', 'a1000000-0000-4000-8000-000000000004', 'Mensagem de teste.');
+insert into public.team_room_reads (room_id, org_id, user_id) values
+  ('e2380000-0000-4000-8000-00000000000a', 'b1000000-0000-4000-8000-00000000000a', 'a1000000-0000-4000-8000-000000000001'),
+  ('e2380000-0000-4000-8000-00000000000b', 'b1000000-0000-4000-8000-00000000000b', 'a1000000-0000-4000-8000-000000000004');
 -- The agenda's preferences and an e-mail of the morning of each firm's owner (0132): each reads only their own.
 insert into public.agenda_preferences (org_id, user_id, digest_off) values
   ('b1000000-0000-4000-8000-00000000000a', 'a1000000-0000-4000-8000-000000000001', false),
@@ -883,9 +900,11 @@ select is(
     'people', 'person_data_requests',
     'piece_fact_checks', 'pop_runs', 'pops', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings', 'publication_actions', 'publication_readings', 'publications', 'record_versions',
     'residence_declarations', 'signature_envelopes',
-    'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'team_people', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger', 'vacancies', 'vacancy_criteria', 'vacancy_interviewers',
+    'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'team_people', 'team_room_messages', 'team_room_reads', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger', 'vacancies', 'vacancy_criteria', 'vacancy_interviewers',
     'wa_contacts',
-    'wa_conversation_events', 'wa_conversations', 'wa_messages', 'wa_numbers', 'wa_optouts', 'wa_templates', 'weekly_digests'
+    'wa_conversation_events', 'wa_conversation_notes', 'wa_conversations', 'wa_messages', 'wa_numbers', 'wa_optouts', 'wa_quick_replies', 'wa_scheduled_messages', 'wa_templates',
+    -- The waits of each conversation, open and answered (0326).
+    'wa_waits', 'weekly_digests'
   ],
   'and of their own firm exactly what an owner should'
 );
@@ -1059,7 +1078,7 @@ select is(
     'publication_actions', 'publication_readings', 'publications',
     'residence_declarations', 'signature_envelopes',
     'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'team_people', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger',
-    'wa_contacts', 'wa_conversation_events', 'wa_conversations', 'wa_messages', 'wa_numbers', 'wa_optouts', 'wa_templates'
+    'wa_contacts', 'wa_conversation_events', 'wa_conversation_notes', 'wa_conversations', 'wa_messages', 'wa_numbers', 'wa_optouts', 'wa_quick_replies', 'wa_scheduled_messages', 'wa_templates', 'wa_waits'
   ],
   'and of their own firm less than the owner: no audit trail, no history, no invitations, no checkout, no vendor accounts'
 );
@@ -1103,9 +1122,9 @@ select is(
     'people', 'person_data_requests',
     'piece_fact_checks', 'pop_runs', 'pops', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings', 'publication_actions', 'publication_readings', 'publications', 'record_versions',
     'residence_declarations', 'signature_envelopes',
-    'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'team_people', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger', 'vacancies', 'vacancy_criteria', 'vacancy_interviewers',
+    'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'team_people', 'team_room_messages', 'team_room_reads', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger', 'vacancies', 'vacancy_criteria', 'vacancy_interviewers',
     'wa_contacts',
-    'wa_conversation_events', 'wa_conversations', 'wa_messages', 'wa_numbers', 'wa_optouts', 'wa_templates', 'weekly_digests'
+    'wa_conversation_events', 'wa_conversation_notes', 'wa_conversations', 'wa_messages', 'wa_numbers', 'wa_optouts', 'wa_quick_replies', 'wa_scheduled_messages', 'wa_templates', 'wa_waits', 'weekly_digests'
   ],
   'and of their own firm the same an owner of firm A reads of theirs'
 );

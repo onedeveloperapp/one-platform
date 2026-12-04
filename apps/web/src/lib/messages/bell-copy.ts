@@ -194,6 +194,75 @@ const ptBR = {
   }),
 
   /**
+   * A colleague passed a conversation to the reader (migration 0327). `who` passed it, `contact` is who wrote to the
+   * firm, and `note` the colleague's words for the reader, or null.
+   */
+  conversationPassed: (who: string, contact: string, note: string | null): BellText => ({
+    title: "Uma conversa passou para você",
+    body: note
+      ? `${who} passou para você a conversa com ${contact}: "${note}"`
+      : `${who} passou para você a conversa com ${contact}. Ela fica com você até alguém devolver ao ONE.`,
+  }),
+
+  /** A colleague mentioned the reader in an internal note of a conversation (0327). */
+  conversationMention: (who: string, contact: string): BellText => ({
+    title: "Citaram você numa conversa",
+    body: `${who} citou você numa nota interna da conversa com ${contact}. Só o time vê a nota.`,
+  }),
+
+  /** A colleague mentioned the reader in a room of the team (0329). `room` is the room's name. */
+  roomMention: (who: string, room: string): BellText => ({
+    title: "Citaram você numa sala do time",
+    body: `${who} citou você na sala ${room}.`,
+  }),
+
+  /**
+   * ONE called a person of the firm to a conversation it could not go on with alone (0048), told to who attends.
+   * `reason` is ONE's own sentence.
+   */
+  personCalled: (contact: string, reason: string): BellText => ({
+    title: "O ONE chamou uma pessoa",
+    body: `A conversa com ${contact} espera alguém do escritório. ${reason}`,
+  }),
+
+  /** A client wrote in a conversation the reader holds: the browser's notice only, never the bell. */
+  conversationMessage: (contact: string, text: string | null): BellText => ({
+    title: contact,
+    // A notice carries the start of the message: a push service takes a few kilobytes at most.
+    body: text ? (text.length > 140 ? `${text.slice(0, 139).trimEnd()}…` : text) : "Mandou um arquivo.",
+  }),
+
+  /**
+   * The attendance screen open in the reader's browser saw a conversation become theirs (passed to them, 0327), with
+   * no word of who passed it: the browser's notice only, under the same tag as the server's, which says who.
+   */
+  conversationYours: (contact: string): BellText => ({
+    title: "Uma conversa passou para você",
+    body: `A conversa com ${contact} fica com você até alguém devolver ao ONE.`,
+  }),
+
+  /** A colleague wrote in a room of the team the reader is in (0329): the browser's notice of the open screen only. */
+  roomMessage: (room: string): BellText => ({
+    title: "Mensagem nova numa sala do time",
+    body: `Alguém do time escreveu na sala ${room}.`,
+  }),
+
+  /**
+   * A message the reader left to go later could not go (0328). `contact` is who it was for; the reason is the
+   * database's code.
+   */
+  scheduledNotSent: (contact: string, reason: "window_closed" | "number_disconnected" | "opted_out"): BellText => ({
+    title: "Uma mensagem agendada não saiu",
+    body: `A mensagem que você deixou para ${contact} não saiu: ${
+      reason === "window_closed"
+        ? "as 24 horas depois da última mensagem da pessoa acabaram antes do horário. Envie um modelo aprovado para retomar a conversa."
+        : reason === "number_disconnected"
+          ? "o WhatsApp do escritório estava desconectado no horário."
+          : "a pessoa pediu para não receber mais mensagens."
+    }`,
+  }),
+
+  /**
    * The platform's operators only (migration 0255): a provider of the AI refuses the platform's account (its key, its
    * credit). `since` is already formatted for the reader.
    */

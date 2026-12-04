@@ -2,6 +2,7 @@ import { DOCUMENT_KIND_KEY, type DocumentKind } from "@/lib/cases/cases";
 import type { WaitingReply } from "@/lib/conversations/reply";
 import type { FirmFunction, OrgRole } from "@/lib/firm/roles";
 import type { PageScope } from "@/lib/modules/offer";
+import type { TaskCard, TaskColumn } from "@/lib/tasks/tasks";
 import type { InboxCounts, InboxSort, InboxView } from "@/lib/whatsapp/inbox-list";
 
 /**
@@ -22,6 +23,11 @@ export type ConversationSummary = {
   name: string;
   phoneLabel: string;
   preview: string | null;
+  /**
+   * The last message is a reminder of the firm's bills (0321) and the reader does not read the books: its words (an
+   * amount, the firm's Pix) are not shown, only that it went.
+   */
+  previewReminder?: boolean;
   lastDirection: "in" | "out" | null;
   /**
    * The person wrote last, through the platform, and nobody of the firm answered. A last word that
@@ -35,6 +41,8 @@ export type ConversationSummary = {
   windowOpen: boolean;
   /** When the window closes, written on the reader's clock. Null when it is closed. */
   windowClosesLabel: string | null;
+  /** When the window closes, as a time; null when it is closed. */
+  windowClosesAt: string | null;
   optedOut: boolean;
   /** The number this conversation is on is connected. */
   numberActive: boolean;
@@ -48,7 +56,245 @@ export type ConversationSummary = {
   calledReason: string | null;
   /** An answer of ONE waits for a person's "Enviar" in it. */
   replyWaiting: boolean;
+  /** Who of the firm holds it (0327): who took it from ONE or was passed it; null while ONE answers it. */
+  holderId: string | null;
+  holderName: string | null;
+  /** Since when the client waits for an answer (0326), and whose the answer is; null when nobody waits. */
+  waitSince: string | null;
+  waitSide: "one" | "team" | null;
+  /** The wait is a long one (the setting's hours, two). */
+  longWait: boolean;
+  /** The area of the firm the conversation is of. */
+  areaName: string | null;
+  /** The client came from an ad (0207). */
+  fromAd: boolean;
+  /** Who wrote the last message: the client, the firm's phone, ONE, or a person of the firm (named). */
+  lastBy: "client" | "phone" | "one" | "person" | null;
+  lastByName: string | null;
 };
+
+/** What `firm_inbox_rows` (0327) says of a row beyond the conversation's own columns. */
+export type InboxRowExtra = Pick<
+  ConversationSummary,
+  "holderId" | "holderName" | "waitSince" | "waitSide" | "longWait" | "areaName" | "fromAd" | "lastBy" | "lastByName"
+>;
+
+export const NO_ROW_EXTRA: InboxRowExtra = {
+  holderId: null,
+  holderName: null,
+  waitSince: null,
+  waitSide: null,
+  longWait: false,
+  areaName: null,
+  fromAd: false,
+  lastBy: null,
+  lastByName: null,
+};
+
+const LAST_BY = ["client", "phone", "one", "person"] as const;
+
+/** Each row's extra of `firm_inbox_rows`, by the conversation's id; what is not one is left out. */
+export function inboxRowExtras(data: unknown): Map<string, InboxRowExtra> {
+  const extras = new Map<string, InboxRowExtra>();
+  for (const item of Array.isArray(data) ? data : []) {
+    const row = (item ?? {}) as Record<string, unknown>;
+    if (typeof row.id !== "string") continue;
+    const text = (value: unknown) => (typeof value === "string" && value.trim() !== "" ? value : null);
+    extras.set(row.id, {
+      holderId: row.agent === "person" ? text(row.assigned_to) : null,
+      holderName: row.agent === "person" ? text(row.assigned_name) : null,
+      waitSince: text(row.wait_since),
+      waitSide: row.wait_side === "one" || row.wait_side === "team" ? row.wait_side : null,
+      longWait: row.long_wait === true,
+      areaName: text(row.area_name),
+      fromAd: row.from_ad === true,
+      lastBy: (LAST_BY as readonly unknown[]).includes(row.last_by) ? (row.last_by as InboxRowExtra["lastBy"]) : null,
+      lastByName: text(row.last_by_name),
+    });
+  }
+  return extras;
+}
+
+/**
+ * The status of a row of the list, as its chip says it (the canvas): ONE called a person or a person wrote and waits
+ * ("Espera uma pessoa"), a long wait ("Esperando há 2 h"), held by a colleague ("Com Paulo Sena"), or ONE's.
+ */
+export type RowStatus =
+  | { kind: "waits-person" }
+  | { kind: "long-wait"; hours: number }
+  | { kind: "with"; name: string }
+  | { kind: "mine" }
+  | { kind: "one" }
+  | { kind: "none" };
+
+export function rowStatus(row: ConversationSummary, me: string, now: number): RowStatus {
+  if (row.waitSince && row.longWait) {
+    const hours = Math.max(1, Math.floor((now - Date.parse(row.waitSince)) / 3_600_000));
+    return { kind: "long-wait", hours };
+  }
+  if (row.calledReason || row.replyWaiting || (row.waitSide === "team" && row.waitSince))
+    return { kind: "waits-person" };
+  if (row.agent === "person" && row.holderId === me) return { kind: "mine" };
+  if (row.agent === "person" && row.holderName) return { kind: "with", name: row.holderName };
+  if (row.agent === "one") return { kind: "one" };
+  return { kind: "none" };
+}
+
+/** How long a client waited for an answer, in words' parts: seconds under a minute, minutes under an hour, hours. */
+export function waitParts(seconds: number): { unit: "s" | "min" | "h"; value: number } {
+  const whole = Math.max(0, Math.round(seconds));
+  if (whole < 60) return { unit: "s", value: whole };
+  if (whole < 3600) return { unit: "min", value: Math.round(whole / 60) };
+  return { unit: "h", value: Math.round(whole / 3600) };
+}
+
+/** A note of the team in a conversation (0327): never sent to the client. */
+export type ThreadNote = {
+  id: string;
+  at: string;
+  momentLabel: string;
+  authorName: string | null;
+  body: string;
+};
+
+/** A text left to go later (0328): still to go, or one that could not go, with why. */
+export type ScheduledItem = {
+  id: string;
+  body: string;
+  sendAt: string;
+  sendLabel: string;
+  status: "scheduled" | "not_sent";
+  outcome: "window_closed" | "number_disconnected" | "opted_out" | "author_left" | null;
+  authorName: string | null;
+  /** The person looking left it, or decides for the firm: they may take it back. */
+  mayCancel: boolean;
+  /** When it settled, for a text that could not go: where it sits among the messages. */
+  at: string;
+};
+
+/** The contact's card (0327, `conversation_contact`), as the third column shows it. */
+export type ContactCard = {
+  person: { id: string; name: string; city: string | null; uf: string | null } | null;
+  state: string | null;
+  funnel: string | null;
+  area: string | null;
+  channel: { provider: string | null; phone: string | null; name: string | null } | null;
+  origin: { kind: string | null; ad: string | null; referredBy: string | null };
+  case: {
+    id: string;
+    seq: number;
+    status: string | null;
+    incident: string | null;
+    module: string | null;
+    area: string | null;
+  } | null;
+  cases: number;
+  lawyer: { id: string; name: string } | null;
+};
+
+/** The contact's card as the database answers it; null when it is not one. */
+export function contactCardOf(raw: unknown): ContactCard | null {
+  const value = (raw ?? null) as Record<string, unknown> | null;
+  if (!value || value.ok !== true) return null;
+  const text = (item: unknown) => (typeof item === "string" && item.trim() !== "" ? item : null);
+  const object = (item: unknown) => (item && typeof item === "object" ? (item as Record<string, unknown>) : null);
+  const person = object(value.person);
+  const channel = object(value.channel);
+  const origin = object(value.origin) ?? {};
+  const found = object(value.case);
+  const area = object(value.area);
+  const lawyer = object(value.lawyer);
+  return {
+    person:
+      person && typeof person.id === "string" && text(person.name)
+        ? { id: person.id, name: String(person.name), city: text(person.city), uf: text(person.uf) }
+        : null,
+    state: text(value.state),
+    funnel: text(value.funnel),
+    area: area ? text(area.name) : null,
+    channel: channel
+      ? { provider: text(channel.provider), phone: text(channel.phone), name: text(channel.name) }
+      : null,
+    origin: { kind: text(origin.kind), ad: text(origin.ad), referredBy: text(origin.referred_by) },
+    case:
+      found && typeof found.id === "string" && typeof found.seq === "number"
+        ? {
+            id: found.id,
+            seq: found.seq,
+            status: text(found.status),
+            incident: text(found.incident),
+            module: text(found.module),
+            area: text(found.area),
+          }
+        : null,
+    cases: typeof value.cases === "number" ? value.cases : 0,
+    lawyer:
+      lawyer && typeof lawyer.id === "string" && text(lawyer.name)
+        ? { id: lawyer.id, name: String(lawyer.name) }
+        : null,
+  };
+}
+
+/** A person of the firm, as the screen offers them: to pass a conversation to, to mention, to filter by. */
+export type TeamPerson = {
+  id: string;
+  name: string;
+  firmFunction: FirmFunction | null;
+  /** How many conversations they hold now. */
+  holding: number;
+};
+
+/** A quick reply of the firm (0327): called by its word after a slash. */
+export type QuickReply = { id: string; shortcut: string; body: string };
+
+/** A room of the team the person is in (0329), with how many messages of others wait for them there. */
+export type TeamRoom = { id: string; name: string; unread: number };
+
+/** A message in a room of the team (0329). */
+export type RoomMessage = {
+  id: string;
+  at: string;
+  momentLabel: string;
+  authorName: string | null;
+  mine: boolean;
+  body: string;
+};
+
+/** The room open beside the list. */
+export type RoomThread = {
+  id: string;
+  name: string;
+  messages: RoomMessage[];
+  olderHidden: boolean;
+  /** Its people, but the person looking: who a message may call. */
+  people: { id: string; name: string }[];
+};
+
+/** The words of the quick replies' and the mentions' search: what was typed after the slash or the at. */
+export function tokenBeforeCaret(text: string, caret: number, mark: "/" | "@"): string | null {
+  const before = text.slice(0, caret);
+  const at = before.lastIndexOf(mark);
+  if (at < 0) return null;
+  // The mark starts the text or follows a space, and nothing typed after it is a space.
+  if (at > 0 && !/\s/.test(before.charAt(at - 1))) return null;
+  const typed = before.slice(at + 1);
+  if (/\s/.test(typed) || typed.length > 40) return null;
+  return typed;
+}
+
+/** The text with the token before the caret (and its mark) replaced: what choosing a quick reply or a person does. */
+export function replaceToken(
+  text: string,
+  caret: number,
+  mark: "/" | "@",
+  replacement: string,
+): { text: string; caret: number } {
+  const before = text.slice(0, caret);
+  const at = before.lastIndexOf(mark);
+  if (at < 0) return { text, caret };
+  const next = `${text.slice(0, at)}${replacement}${text.slice(caret)}`;
+  return { text: next, caret: at + replacement.length };
+}
 
 export type MessageStatus = "received" | "queued" | "sending" | "sent" | "delivered" | "read" | "failed";
 
@@ -72,6 +318,10 @@ export type ThreadMessage = {
   aiRun: boolean;
   templateName: string | null;
   media: { state: "none" | "pending" | "stored" | "failed"; fileId: string | null; filename: string | null };
+  /** How long the client waited for this answer, in seconds (0326: the wait it ended); null when it ended none. */
+  answeredIn: number | null;
+  /** A reminder of the firm's bills (0321) to a reader who does not read the books: its body is not sent to the screen. */
+  reminder?: boolean;
 };
 
 /** What ONE did in a conversation, or who took it over, as the thread tells it (`wa_conversation_events`). */
@@ -89,6 +339,9 @@ export type ThreadEvent = {
   paper: string | null;
   /** The way a new contact went, for `routed` (0257); its area is the `reason`. */
   way?: string | null;
+  /** Who received the conversation, for `passed` (0327), and the note left for them. */
+  toName?: string | null;
+  note?: string | null;
 };
 
 /** The ways of a new contact the thread tells: a person called or a conversation set aside tell themselves. */
@@ -124,6 +377,19 @@ export function eventWords(event: ThreadEvent): {
         : event.actorName
           ? { key: "inbox-event-taken-over", values: { name: event.actorName } }
           : { key: "inbox-event-taken-over-unnamed", values: {} };
+    case "passed":
+      // Who passed it may have left the firm: the thread then says only to whom it went.
+      return event.toName
+        ? event.actorName
+          ? {
+              key: event.note ? "inbox-event-passed-note" : "inbox-event-passed",
+              values: { name: event.actorName, to: event.toName, note: event.note ?? "" },
+            }
+          : {
+              key: event.note ? "inbox-event-passed-to-note" : "inbox-event-passed-to",
+              values: { to: event.toName, note: event.note ?? "" },
+            }
+        : { key: "inbox-event-passed-unnamed", values: {} };
     case "returned_to_one":
       return event.actorName
         ? { key: "inbox-event-returned", values: { name: event.actorName } }
@@ -168,7 +434,7 @@ export type TemplateOption = {
 
 export type InboxData = {
   firm: { id: string; name: string };
-  me: { role: OrgRole; firmFunction: FirmFunction };
+  me: { id: string; name: string; role: OrgRole; firmFunction: FirmFunction };
   whatsapp: WhatsAppState;
   /** The conversations of the view the page was asked for (`?ver=`), in its order (`?ordem=`), at most `CONVERSATIONS_SHOWN`. */
   conversations: ConversationSummary[];
@@ -178,6 +444,8 @@ export type InboxData = {
   counts: InboxCounts;
   view: InboxView;
   sort: InboxSort;
+  /** The list narrowed to who holds a conversation and to an area (`?pessoa=`, `?area=`); null when not. */
+  filters: { person: string | null; area: string | null };
   selected: {
     conversation: ConversationSummary;
     messages: ThreadMessage[];
@@ -188,6 +456,14 @@ export type InboxData = {
     events: ThreadEvent[];
     /** The answer of ONE that waits for a person's "Enviar" here, and whether this person's function decides it. */
     waitingReply: { reply: WaitingReply; mayDecide: boolean } | null;
+    /** The team's notes in it (0327), in order. */
+    notes: ThreadNote[];
+    /** What waits to go later in it, and what could not go (0328). */
+    scheduled: ScheduledItem[];
+    /** The contact's card; null when it could not be read (the column says so). */
+    contact: ContactCard | null;
+    /** The open tasks of the conversation and the board's columns (0320); null when they could not be read. */
+    tasks: { open: TaskCard[]; columns: TaskColumn[] } | null;
   } | null;
   /** The approved templates of the selected conversation's account. */
   templates: TemplateOption[];
@@ -202,6 +478,21 @@ export type InboxData = {
   panel: { available: boolean; error: string | null };
   /** The modules of the firm, and the one the inbox is under (0078): its conversations, by its cases' clients. */
   scope: PageScope;
+  /** How many hours make a long wait (the setting): the view and its chip say it. */
+  longWaitHours: number;
+  /** The people of the firm: who a conversation is passed to, who a note calls, who the list is narrowed to. */
+  team: TeamPerson[];
+  /** The firm's areas, for the list narrowed to one. */
+  areas: { id: string; name: string }[];
+  quickReplies: QuickReply[];
+  /** The rooms of the team the person is in (0329), and whether they manage the firm's rooms; null when unread. */
+  rooms: { list: TeamRoom[]; manages: boolean } | null;
+  /** The room open beside the list (`?sala=`). */
+  room: RoomThread | null;
+  /** The mark of what the screen shows (`firm_inbox_pulse`); null when it could not be read: the screen is not followed. */
+  pulse: string | null;
+  /** The browser's notices: the key the browser encrypts for (VAPID); null where they are not set up. */
+  push: { publicKey: string | null };
 };
 
 /**
@@ -227,6 +518,18 @@ export function phoneLabel(digits: string): string {
   const brazil = /^55(\d{2})(\d{4,5})(\d{4})$/.exec(clean);
   if (brazil) return `+55 (${brazil[1]}) ${brazil[2]}-${brazil[3]}`;
   return clean ? `+${clean}` : "";
+}
+
+/** The letters a person's round shows: the first of their first and last names; none for a number. */
+export function initialsOf(name: string): string {
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .filter((word) => /^\p{L}/u.test(word));
+  if (words.length === 0) return "";
+  const first = words[0].charAt(0);
+  const last = words.length > 1 ? words[words.length - 1].charAt(0) : "";
+  return `${first}${last}`.toLocaleUpperCase("pt-BR");
 }
 
 /** The name a conversation shows under: the firm's own name for the person first. */
@@ -351,6 +654,9 @@ const SEND_ERROR_KEYS: Record<string, string> = {
   type_not_allowed: "inbox-error-file-type",
   too_large: "inbox-error-file-size",
   not_uploaded: "inbox-error-file-upload",
+  too_soon: "inbox-error-too-soon",
+  too_far: "inbox-error-too-far",
+  too_many: "inbox-error-too-many-later",
 };
 
 export const sendErrorKey = (code: string): string => SEND_ERROR_KEYS[code] ?? "inbox-error-failed";

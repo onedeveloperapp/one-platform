@@ -1,6 +1,7 @@
 import "server-only";
 
 import { queueChatwootMirror } from "@/lib/chatwoot/mirror";
+import { soon } from "@/lib/jobs/soon";
 import { isSimulatorOn, metaApp, openWaPlatform, simulatorSecret } from "@/lib/whatsapp/config";
 import {
   type AccountNumber,
@@ -160,6 +161,15 @@ export function supabaseInbox(service: SupabaseClient): WhatsAppInbox {
         }
         await askForLinks(service, route.orgId, event.from);
         await askForTurn(answer.conversation_id);
+        // Who holds the conversation is told in their browser, after the delivery is answered (0327).
+        if (typeof answer.conversation_id === "string") {
+          const conversationId = answer.conversation_id;
+          const tell = async () => {
+            const { tellHolder } = await import("@/lib/whatsapp/team-notices");
+            await tellHolder(service, conversationId, event.body);
+          };
+          if (!soon("conversation-holder-notice", tell)) await tell().catch(() => undefined);
+        }
       }
       return { mediaPending: answer.code === "received" && answer.media_pending === true };
     },

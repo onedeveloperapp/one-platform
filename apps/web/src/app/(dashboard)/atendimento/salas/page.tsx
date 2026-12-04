@@ -11,9 +11,7 @@ type RoomRow = {
   archived_at: string | null;
   archive_reason: string | null;
   mine: boolean;
-  in_panel: boolean;
-  behind: boolean;
-  members: { user_id: string; in_panel: boolean }[] | null;
+  members: { user_id: string }[] | null;
 };
 
 type TeamRow = {
@@ -27,11 +25,12 @@ type TeamRow = {
 const PANEL_CODE = /^[a-z0-9_]{1,40}$/;
 
 /**
- * /atendimento/salas: the team's rooms in the firm's panel of attendance (migration 0238). Read in the person's own
- * session: a member sees the rooms they are in, and who administers the firm or a partner sees every room and
- * manages them. A room is opened in the panel, signed in, through `/atendimento/painel?sala=`.
+ * /atendimento/salas: the team's rooms (migration 0238), whose messages live in ONE since 0329. Read in the person's
+ * own session: a member sees the rooms they are in, and who administers the firm or a partner sees every room and
+ * manages them. A room opens in the attendance screen (`/atendimento?sala=`); what it held in the panel is still read
+ * there, signed in, through `/atendimento/painel?sala=`, while the panel stands beside ONE.
  */
-async function loadRooms(painel: string | undefined): Promise<RoomsState> {
+async function loadRooms(painel: string | undefined, startNew: boolean): Promise<RoomsState> {
   const context = await getMemberContext();
   if (!context) return { kind: "unavailable" };
   if (!context.firm) return { kind: "no-firm" };
@@ -48,15 +47,14 @@ async function loadRooms(painel: string | undefined): Promise<RoomsState> {
     kind: "ready",
     me: context.userId,
     manages: answer.manages === true && !supportVisit,
+    startNew: startNew && answer.manages === true && !supportVisit,
     rooms: (answer.rooms ?? []).map((row) => ({
       id: row.id,
       name: row.name,
       archivedAt: row.archived_at,
       archiveReason: row.archive_reason,
       mine: row.mine === true,
-      inPanel: row.in_panel === true,
-      behind: row.behind === true,
-      members: (row.members ?? []).map((member) => ({ id: member.user_id, inPanel: member.in_panel === true })),
+      members: (row.members ?? []).map((member) => member.user_id),
     })),
     team: ((team.data ?? []) as TeamRow[]).map((row) => ({
       id: row.user_id,
@@ -71,7 +69,12 @@ async function loadRooms(painel: string | undefined): Promise<RoomsState> {
   };
 }
 
-export default async function RoomsPage({ searchParams }: { searchParams: Promise<{ painel?: string | string[] }> }) {
-  const { painel } = await searchParams;
-  return <RoomsView state={await loadRooms(typeof painel === "string" ? painel : undefined)} />;
+export default async function RoomsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ painel?: string | string[]; nova?: string | string[] }>;
+}) {
+  const { painel, nova } = await searchParams;
+  // `?nova=1` comes from "Nova sala" of the attendance screen: the page opens on the new room's panel.
+  return <RoomsView state={await loadRooms(typeof painel === "string" ? painel : undefined, nova === "1")} />;
 }

@@ -7,10 +7,12 @@ import { getMemberContext } from "@/lib/member/context";
 
 /**
  * The writes of the team's rooms (migration 0238), each through its database function, which checks who may (who
- * administers the firm, or a partner) and keeps it on the record; the panel is brought up to the room right after.
+ * administers the firm, or a partner) and keeps it on the record; the panel is brought up to the room right after,
+ * while it stands beside the attendance screen, where the rooms are read and written since 0329.
  */
 
-export type RoomResult = { ok: true } | { ok: false; code: string };
+/** `id` is the room's, so a room made from the attendance screen opens there. */
+export type RoomResult = { ok: true; id: string | null } | { ok: false; code: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -27,8 +29,10 @@ async function rpc(name: string, args: Record<string, unknown>): Promise<RoomRes
     };
   }
   revalidatePath("/atendimento/salas");
-  if (typeof answer.id === "string" && UUID.test(answer.id)) queueRoomSync(answer.id);
-  return { ok: true };
+  revalidatePath("/atendimento");
+  const id = typeof answer.id === "string" && UUID.test(answer.id) ? answer.id : null;
+  if (id) queueRoomSync(id);
+  return { ok: true, id };
 }
 
 /** Makes a room, or changes its name and its people. */

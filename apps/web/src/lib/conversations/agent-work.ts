@@ -273,11 +273,20 @@ async function say(service: SupabaseClient, held: Held, body: string): Promise<v
 }
 
 async function callPerson(service: SupabaseClient, held: Held, reason: string): Promise<void> {
-  await rpc(service, "call_person", {
+  const answer = await rpc(service, "call_person", {
     target_conversation: held.conversationId,
     target_claim: held.claim,
     target_reason: reason,
   });
+  // Who attends is told on the bell and in their browser (M7, round 1): after this turn is answered, or at once
+  // where no request is being answered (the clock's sweep).
+  if (answer.ok) {
+    const tell = async () => {
+      const { tellPersonCalled } = await import("@/lib/whatsapp/team-notices");
+      await tellPersonCalled(service, held.conversationId, reason);
+    };
+    if (!soon("person-called-notice", tell)) await tell().catch(() => undefined);
+  }
 }
 
 /** The largest PDF the task that says what paper a file is reads; a larger one joins as a paper of no kind. */

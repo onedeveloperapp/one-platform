@@ -6,7 +6,10 @@ import {
   contactName,
   CONVERSATIONS_SHOWN,
   type ConversationSummary,
+  type InboxRowExtra,
+  inboxRowExtras,
   isWaiting,
+  NO_ROW_EXTRA,
   phoneLabel,
 } from "@/lib/whatsapp/conversations";
 import { type InboxCounts, type InboxListQuery, inboxPageOf, inOrder } from "@/lib/whatsapp/inbox-list";
@@ -34,6 +37,8 @@ export type ConversationRow = {
   unread_count: number;
   agent: string;
   called_reason: string | null;
+  /** Set by `hideReminderPreviews`: the last message is a reminder of the bills the reader may not read. */
+  reminder_hidden?: boolean;
 };
 
 /** An answer of ONE that waits for a person (0048), with the conversation it is of. */
@@ -112,8 +117,12 @@ export async function readInboxBase(
   };
 }
 
-/** A conversation as the list and the thread read it. */
-export function summarize(base: InboxBase, row: ConversationRow): ConversationSummary {
+/** A conversation as the list and the thread read it, with what `firm_inbox_rows` says of it (0327). */
+export function summarize(
+  base: InboxBase,
+  row: ConversationRow,
+  extra: InboxRowExtra = NO_ROW_EXTRA,
+): ConversationSummary {
   const number = base.numberOf.get(row.number_id);
   const open = isWindowOpen(row.last_inbound_at, base.reference.getTime(), base.windowMs);
   return {
@@ -122,7 +131,8 @@ export function summarize(base: InboxBase, row: ConversationRow): ConversationSu
     contact: row.contact_wa_id,
     name: contactName({ savedName: row.saved_name, contactName: row.contact_name, contact: row.contact_wa_id }),
     phoneLabel: phoneLabel(row.contact_wa_id),
-    preview: row.last_message_preview,
+    preview: row.reminder_hidden ? null : row.last_message_preview,
+    previewReminder: row.reminder_hidden === true,
     lastDirection:
       row.last_message_direction === "in" || row.last_message_direction === "out" ? row.last_message_direction : null,
     waiting: isWaiting({
@@ -137,6 +147,8 @@ export function summarize(base: InboxBase, row: ConversationRow): ConversationSu
       open && row.last_inbound_at
         ? momentLabel(new Date(Date.parse(row.last_inbound_at) + base.windowMs).toISOString(), base.timeZone)
         : null,
+    windowClosesAt:
+      open && row.last_inbound_at ? new Date(Date.parse(row.last_inbound_at) + base.windowMs).toISOString() : null,
     optedOut: base.stopped.has(row.contact_wa_id),
     numberActive: number?.status === "active",
     simulated: number?.provider === "simulator",
@@ -144,15 +156,37 @@ export function summarize(base: InboxBase, row: ConversationRow): ConversationSu
     agent: row.agent === "person" ? "person" : "one",
     calledReason: row.called_reason,
     replyWaiting: base.waitingOf.has(row.id),
+    ...extra,
   };
 }
 
-/** The conversations of a view, searched and ordered (`firm_inbox`, 0109), as rows, with the list's total and counts. */
+/** What each row says beyond its own columns (0327): who holds it, its wait, its area, the ad, who wrote last. */
+export async function readRowExtras(
+  supabase: SupabaseClient,
+  orgId: string,
+  ids: readonly string[],
+): Promise<Map<string, InboxRowExtra> | null> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await supabase.rpc("firm_inbox_rows", { target_org: orgId, target_ids: [...ids] });
+  if (error) return null;
+  return inboxRowExtras(data);
+}
+
+/**
+ * The conversations of a view, searched, filtered and ordered (`firm_inbox`, 0327), as rows with what each says beyond
+ * its own columns, with the list's total and counts.
+ */
 export async function readInboxRows(
   supabase: SupabaseClient,
   orgId: string,
   query: InboxListQuery,
-): Promise<{ rows: ConversationRow[]; total: number; counts: InboxCounts } | null> {
+): Promise<{
+  rows: ConversationRow[];
+  extras: Map<string, InboxRowExtra>;
+  total: number;
+  counts: InboxCounts;
+  longWaitHours: number;
+} | null> {
   const { data, error } = await supabase.rpc("firm_inbox", {
     target_org: orgId,
     target_view: query.view,
@@ -160,22 +194,99 @@ export async function readInboxRows(
     target_module: query.module,
     target_sort: query.sort,
     target_limit: CONVERSATIONS_SHOWN,
+    target_person: query.person,
+    target_area: query.area,
   });
   if (error) return null;
   const page = inboxPageOf(data);
   if (!page) return null;
-  if (page.ids.length === 0) return { rows: [], total: page.total, counts: page.counts };
-  const rows = await supabase
-    .from("wa_conversations")
-    .select(CONVERSATION_COLUMNS)
+  if (page.ids.length === 0) {
+    return { rows: [], extras: new Map(), total: page.total, counts: page.counts, longWaitHours: page.longWaitHours };
+  }
+  const [rows, extras] = await Promise.all([
+    supabase.from("wa_conversations").select(CONVERSATION_COLUMNS).eq("org_id", orgId).in("id", page.ids),
+    readRowExtras(supabase, orgId, page.ids),
+  ]);
+  if (rows.error || !extras) return null;
+  const ordered = inOrder(page.ids, (rows.data ?? []) as ConversationRow[]);
+  await hideReminderPreviews(supabase, orgId, ordered);
+  return {
+    rows: ordered,
+    extras,
+    total: page.total,
+    counts: page.counts,
+    longWaitHours: page.longWaitHours,
+  };
+}
+
+/**
+ * Of a firm's messages, the reminders of its bills (0321) that the reader may not read: their amount and the firm's
+ * Pix are of the books, which only who reads them sees. Empty for who reads the books. A check that fails hides every
+ * one it was asked about: a word of the books is never shown because a read failed.
+ */
+export async function hiddenReminders(supabase: SupabaseClient, orgId: string, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const reads = await supabase.rpc("finance_reads", { target_org: orgId });
+  if (reads.error) return new Set(ids);
+  if (reads.data === true) return new Set();
+  const found = await supabase.rpc("bill_reminder_messages", { target_org: orgId, target_ids: ids.slice(0, 2000) });
+  if (found.error || !Array.isArray(found.data)) return new Set(ids);
+  return new Set((found.data as unknown[]).filter((id): id is string => typeof id === "string"));
+}
+
+/**
+ * Marks the rows whose last message is a reminder of the bills the reader may not read. A reminder is written with
+ * the conversation's last moment in the same transaction (`reserve_bill_reminders`), so the last message of a row is
+ * the model sent at that very moment.
+ */
+async function hideReminderPreviews(supabase: SupabaseClient, orgId: string, rows: ConversationRow[]): Promise<void> {
+  const outs = rows.filter(
+    (row) => row.last_message_direction === "out" && row.last_message_at && row.last_message_preview,
+  );
+  if (outs.length === 0) return;
+  const lastAt = new Map(outs.map((row) => [row.id, Date.parse(row.last_message_at ?? "")]));
+  const since = outs.map((row) => row.last_message_at ?? "").sort()[0];
+  const { data, error } = await supabase
+    .from("wa_messages")
+    .select("id, conversation_id, created_at")
     .eq("org_id", orgId)
-    .in("id", page.ids);
-  if (rows.error) return null;
-  return { rows: inOrder(page.ids, (rows.data ?? []) as ConversationRow[]), total: page.total, counts: page.counts };
+    .in(
+      "conversation_id",
+      outs.map((row) => row.id),
+    )
+    .eq("direction", "out")
+    .eq("kind", "template")
+    .gte("created_at", since)
+    .limit(500);
+  if (error) {
+    // The messages could not be read: who reads the books loses nothing, anybody else no last word of the firm's.
+    const reads = await supabase.rpc("finance_reads", { target_org: orgId });
+    if (!reads.error && reads.data === true) return;
+    for (const row of outs) row.reminder_hidden = true;
+    return;
+  }
+  const lasts = ((data ?? []) as { id: string; conversation_id: string; created_at: string }[]).filter(
+    (message) => Date.parse(message.created_at) === lastAt.get(message.conversation_id),
+  );
+  if (lasts.length === 0) return;
+  const hidden = await hiddenReminders(
+    supabase,
+    orgId,
+    lasts.map((message) => message.id),
+  );
+  const conversations = new Set(
+    lasts.filter((message) => hidden.has(message.id)).map((message) => message.conversation_id),
+  );
+  for (const row of outs) if (conversations.has(row.id)) row.reminder_hidden = true;
 }
 
 /** The list of a view, summarized: what the screen shows of it. */
-export type InboxList = { conversations: ConversationSummary[]; total: number; counts: InboxCounts };
+export type InboxList = {
+  conversations: ConversationSummary[];
+  total: number;
+  counts: InboxCounts;
+  longWaitHours: number;
+};
 
 export async function readInboxList(
   supabase: SupabaseClient,
@@ -189,8 +300,9 @@ export async function readInboxList(
   ]);
   if (!base || !found) return null;
   return {
-    conversations: found.rows.map((row) => summarize(base, row)),
+    conversations: found.rows.map((row) => summarize(base, row, found.extras.get(row.id))),
     total: found.total,
     counts: found.counts,
+    longWaitHours: found.longWaitHours,
   };
 }

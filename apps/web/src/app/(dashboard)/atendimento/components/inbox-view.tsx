@@ -1,93 +1,50 @@
 "use client";
 
+import ContactColumn from "./contact-card";
 import ConversationList from "./conversation-list";
+import QuickRepliesPanel from "./quick-replies-panel";
+import RoomThread from "./room-thread";
 import SimulatorCard from "./simulator-card";
 import Thread from "./thread";
+import { useAttention } from "./use-attention";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Alert, Box, Button, Grid } from "@mui/material";
+import { Alert, Box, Button } from "@mui/material";
 
 import EmptyState from "@/components/product/empty-state";
-import ListBar, { type ListView } from "@/components/product/list-bar";
+import InfoHint from "@/components/product/info-hint";
 import ModuleScope from "@/components/product/module-scope";
-import NumberCard from "@/components/product/number-card";
 import PageHeader from "@/components/product/page-header";
-import type { TileTone } from "@/components/product/tile-tone";
+import QuickActions, { type QuickAction } from "@/components/product/quick-actions";
+import { useLiveRead } from "@/components/product/use-live-read";
+import TaskPanel from "@/components/tasks/task-panel";
 import IllustrationEmail from "@/icons/illustrations/illustration-email";
 import IllustrationPhone from "@/icons/illustrations/illustration-phone";
 import IllustrationSupport from "@/icons/illustrations/illustration-support";
-import NiMessageDots from "@/icons/nexture/ni-message-dots";
+import NiFlash from "@/icons/nexture/ni-flash";
 import NiSendUpRight from "@/icons/nexture/ni-send-up-right";
-import NiStopwatch from "@/icons/nexture/ni-stopwatch";
-import NiUser from "@/icons/nexture/ni-user";
+import NiSoundOff from "@/icons/nexture/ni-sound-off";
+import NiSoundOn from "@/icons/nexture/ni-sound-on";
 import NiUsers from "@/icons/nexture/ni-users";
 import { isManager } from "@/lib/firm/roles";
+import { bellCopyFor } from "@/lib/messages/bell-copy";
 import { scopeCrumbs } from "@/lib/modules/offer";
-import { countText } from "@/lib/numbers/compare";
 import { cn } from "@/lib/utils";
-import type { ConversationSummary, InboxState } from "@/lib/whatsapp/conversations";
-import { searchInbox } from "@/lib/whatsapp/inbox-actions";
-import {
-  conversationHref,
-  INBOX_CARDS,
-  INBOX_SORTS,
-  INBOX_VIEWS,
-  type InboxCounts,
-  inboxHref,
-  type InboxSort,
-  type InboxView as InboxViewKey,
-  inboxViewGroup,
-  isInboxSort,
-  isInboxView,
-} from "@/lib/whatsapp/inbox-list";
+import { attentionNews, type AttentionSnapshot, attentionSnapshot } from "@/lib/whatsapp/attention";
+import type { InboxState } from "@/lib/whatsapp/conversations";
+import { inboxHref, type InboxPlace } from "@/lib/whatsapp/inbox-list";
+import { readInboxPulse } from "@/lib/whatsapp/pulse-read";
 
-/** How often the screen asks again for what arrived, while it is in front of somebody. */
-const REFRESH_MS = 10_000;
+/** While the tab is hidden and the browser's notices come from the screen alone, it still asks this often. */
+const HIDDEN_CHECK_MS = 30_000;
+/** What the person did to a conversation is not news to them for this long. */
+const ACTED_MS = 60_000;
+/** The most browser notices one reading of the screen shows. */
+const NOTICES_AT_ONCE = 3;
 
-/** The numbers above the list, each the view it counts. */
-const CARD: Record<(typeof INBOX_CARDS)[number], { icon: ReactNode; tone: TileTone }> = {
-  fechando: { icon: <NiStopwatch size="medium" />, tone: "accent-3" },
-  esperando: { icon: <NiMessageDots size="medium" />, tone: "primary" },
-  chamou: { icon: <NiUser size="medium" />, tone: "accent-2" },
-  resposta: { icon: <NiSendUpRight size="medium" />, tone: "secondary" },
-};
-
-/** The empty state of a view that waits says the good news; any other says the view holds nothing. */
-const EMPTY_TITLE: Partial<Record<InboxViewKey, string>> = {
-  esperando: "inbox-empty-esperando",
-  fechando: "inbox-empty-fechando",
-  chamou: "inbox-empty-chamou",
-  resposta: "inbox-empty-resposta",
-};
-
-/** What a search found: the list under it, for the view and the order it was made in. */
-type Searched = {
-  text: string;
-  view: InboxViewKey;
-  sort: InboxSort;
-  conversations: ConversationSummary[];
-  total: number;
-  counts: InboxCounts;
-};
-
-/**
- * The firm's conversations. Somebody comes here to answer the people who
- * wrote to the firm, before the 24 hours each message opens run out. Success
- * is nobody left waiting. So it is the list of who wrote beside the one
- * conversation being answered: never a table of messages.
- *
- * The list is of the screen pattern (phase 0, migration 0109): four cards of
- * numbers of what waits (the windows closing, who waits for an answer, where
- * ONE called a person, ONE's answers to send), each the view it counts; the
- * bar with the ready views, counted over every conversation of the firm, the
- * search (a name or a number, in the request's body) and the order (who
- * waits the longest first). The view and the order are in the address, so a
- * link of the home opens the view it counts. No "Novo": a conversation starts
- * with the person or with ONE.
- */
 /** Why the panel did not open, said where the person tried (`?painel=`). */
 const PANEL_ERRORS: Record<string, string> = {
   email_is_admin: "inbox-panel-error-email",
@@ -96,27 +53,153 @@ const PANEL_ERRORS: Record<string, string> = {
   not_configured: "inbox-panel-error-off",
 };
 
+/**
+ * /atendimento: ONE's own attendance screen (M7 of the plan, item A, round 1; the canvas the owner approved on
+ * 2026-12-03). Somebody of the firm comes here to answer who wrote to it before the 24 hours run out, and to take what
+ * ONE could not finish alone. Success is nobody left waiting. So it is the list of who wrote, the one conversation
+ * being answered and who that person is to the firm, side by side, following the database by itself (`useLiveRead`
+ * over `firm_inbox_pulse`), with a sound while the screen is in front of the person and the browser's notice when it
+ * is not, for what is theirs.
+ */
 export default function InboxView({ state }: { state: InboxState }) {
   const t = useTranslations("product");
   const router = useRouter();
-  const [simulating, setSimulating] = useState(false);
-
   const ready = state.kind === "ready" ? state : null;
-  const isReady = ready !== null;
-  const refresh = () => router.refresh();
+  const [simulating, setSimulating] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [taskPanel, setTaskPanel] = useState<{ taskId: string | null } | null>(null);
+  const attention = useAttention(ready?.push.publicKey ?? null);
 
-  // There is no live channel yet: the screen asks again while somebody is looking at it.
+  const refresh = useCallback(() => router.refresh(), [router]);
+  const firmId = ready?.firm.id ?? null;
+  const selectedId = ready?.selected?.conversation.id ?? null;
+  const read = useCallback(
+    () => (firmId ? readInboxPulse(firmId, selectedId) : Promise.resolve(null)),
+    [firmId, selectedId],
+  );
+  // A conversation is a chat: the screen asks its mark every two seconds while it is in front of the person.
+  const { acted: liveActed, checkNow } = useLiveRead({
+    stamp: ready?.pulse ?? null,
+    read,
+    busy: true,
+    onChange: refresh,
+  });
+
+  // The conversations the person acted on a moment ago: what follows is their own doing, never news to them.
+  const actedOn = useRef(new Map<string, number>());
+  const onActed = useCallback(
+    (conversationId: string) => {
+      actedOn.current.set(conversationId, Date.now());
+      liveActed();
+    },
+    [liveActed],
+  );
+
+  // What is new for the person between two readings: a sound while the screen is in front of them, the browser's
+  // notice when it is not (where the device takes none from the server, which says it under the same tag).
+  const lastReading = useRef<AttentionSnapshot | null>(null);
+  const placeKey = ready
+    ? [
+        ready.view,
+        ready.sort,
+        ready.scope.current?.key ?? "",
+        ready.filters.person ?? "",
+        ready.filters.area ?? "",
+      ].join("|")
+    : "";
+  const conversations = ready?.conversations ?? null;
+  const roomList = ready?.rooms?.list ?? null;
+  const meId = ready?.me.id ?? null;
+  const { ping, notify } = attention;
   useEffect(() => {
-    if (!isReady) return;
+    if (!conversations || !meId) return;
+    const after = attentionSnapshot(placeKey, conversations, roomList);
+    const now = Date.now();
+    for (const [id, at] of actedOn.current) if (now - at > ACTED_MS) actedOn.current.delete(id);
+    const news = attentionNews({
+      before: lastReading.current,
+      after,
+      me: meId,
+      conversations,
+      rooms: roomList,
+      actedOn: new Set(actedOn.current.keys()),
+    });
+    lastReading.current = after;
+    if (news.length === 0) return;
+    if (document.visibilityState === "visible" && document.hasFocus()) {
+      ping();
+      return;
+    }
+    const copy = bellCopyFor("pt-BR");
+    for (const item of news.slice(0, NOTICES_AT_ONCE)) {
+      const text =
+        item.kind === "message"
+          ? copy.conversationMessage(item.name, item.preview)
+          : item.kind === "passed"
+            ? copy.conversationYours(item.name)
+            : item.kind === "called"
+              ? copy.personCalled(item.name, item.reason)
+              : copy.roomMessage(item.name);
+      const where =
+        item.kind === "room"
+          ? { href: `/atendimento?sala=${item.roomId}`, tag: `sala-${item.roomId}` }
+          : { href: `/atendimento?c=${item.conversationId}`, tag: `conversa-${item.conversationId}` };
+      void notify({ ...text, ...where });
+    }
+  }, [conversations, roomList, placeKey, meId, ping, notify]);
+
+  // A hidden tab asks nothing by itself (`useLiveRead`): where the screen alone gives this device its notices, it still
+  // asks now and then, so a client's message is heard with the tab in the background.
+  const hiddenWatch =
+    Boolean(ready) && attention.setting === "on" && attention.permission === "granted" && !attention.pushOn;
+  useEffect(() => {
+    if (!hiddenWatch) return;
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
-    }, REFRESH_MS);
+      if (document.visibilityState === "hidden") checkNow();
+    }, HIDDEN_CHECK_MS);
     return () => window.clearInterval(timer);
-  }, [isReady, router]);
+  }, [hiddenWatch, checkNow]);
 
   const manager = ready ? isManager(ready.me.role) : false;
   const selected = ready?.selected ?? null;
+  const room = ready?.room ?? null;
   const showSimulator = Boolean(ready?.simulatorNumberId) && !ready?.supportVisit;
+  const place: InboxPlace | null = ready
+    ? {
+        view: ready.view,
+        sort: ready.sort,
+        module: ready.scope.current?.key ?? null,
+        person: ready.filters.person,
+        area: ready.filters.area,
+      }
+    : null;
+
+  const more: QuickAction[] = ready
+    ? [
+        {
+          key: "quick",
+          label: t("inbox-quick-title"),
+          icon: <NiFlash size="small" />,
+          onClick: () => setQuickOpen(true),
+        },
+        {
+          key: "rooms",
+          label: t("inbox-rooms-manage"),
+          icon: <NiUsers size="small" />,
+          onClick: () => router.push("/atendimento/salas"),
+        },
+        ...(ready.panel.available
+          ? [
+              {
+                key: "panel",
+                label: t("inbox-panel-open"),
+                icon: <NiSendUpRight size="small" />,
+                onClick: () => window.open("/atendimento/painel", "_blank", "noopener"),
+              },
+            ]
+          : []),
+      ]
+    : [];
 
   return (
     <Box className="flex flex-col gap-6">
@@ -124,31 +207,26 @@ export default function InboxView({ state }: { state: InboxState }) {
         title={t("inbox-title")}
         crumbs={scopeCrumbs(t("inbox-home"), t("inbox-title"), ready?.scope.current ?? null)}
         description={ready ? t("inbox-description", { firm: ready.firm.name }) : undefined}
+        detail={
+          ready && ready.whatsapp !== "none" ? (
+            <Box component="span" className="flex items-center gap-2">
+              <Box
+                component="span"
+                aria-hidden
+                className={cn(
+                  "h-2 w-2 flex-none rounded-full",
+                  ready.whatsapp === "active" ? "bg-success" : "bg-accent-3",
+                )}
+              />
+              {ready.whatsapp === "active" ? t("inbox-connected") : t("inbox-disconnected-short")}
+            </Box>
+          ) : undefined
+        }
         action={
           ready ? (
             <Box className="flex flex-wrap items-center gap-2">
-              {/* The team's rooms (0238): its people talk among themselves there, in the panel. */}
-              <Button
-                variant="outlined"
-                color="grey"
-                href="/atendimento/salas"
-                LinkComponent={Link}
-                startIcon={<NiUsers size="small" />}
-              >
-                {t("inbox-rooms-open")}
-              </Button>
-              {ready.panel.available ? (
-                // The firm's panel of attendance (0223), entered signed in, in a tab of its own.
-                <Button
-                  variant="contained"
-                  href="/atendimento/painel"
-                  target="_blank"
-                  rel="noopener"
-                  startIcon={<NiSendUpRight size="small" />}
-                >
-                  {t("inbox-panel-open")}
-                </Button>
-              ) : null}
+              <NoticesButton attention={attention} />
+              <QuickActions label={t("inbox-more")} actions={more} />
             </Box>
           ) : undefined
         }
@@ -200,7 +278,7 @@ export default function InboxView({ state }: { state: InboxState }) {
         />
       ) : null}
 
-      {ready && ready.whatsapp !== "none" ? (
+      {ready && place && ready.whatsapp !== "none" ? (
         <>
           {ready.whatsapp === "disconnected" ? (
             <Alert
@@ -218,7 +296,7 @@ export default function InboxView({ state }: { state: InboxState }) {
             </Alert>
           ) : null}
 
-          {ready.counts.todas === 0 && !selected ? (
+          {ready.counts.todas === 0 && !selected && !room && !ready.filters.person && !ready.filters.area ? (
             <EmptyState
               illustration={<IllustrationSupport />}
               title={t("inbox-empty-title")}
@@ -230,7 +308,58 @@ export default function InboxView({ state }: { state: InboxState }) {
               }
             />
           ) : (
-            <InboxList ready={ready} manager={manager} onChanged={refresh} />
+            <Box className="flex flex-wrap items-start gap-5">
+              <Box
+                className={cn(
+                  "min-w-0 flex-[1_1_300px] lg:max-w-[360px]",
+                  selected || room ? "hidden lg:block" : "block",
+                )}
+              >
+                <ConversationList ready={ready} />
+              </Box>
+              <Box className={cn("min-w-0 flex-[999_1_420px]", selected || room ? "block" : "hidden lg:block")}>
+                {selected ? (
+                  <Thread
+                    key={selected.conversation.id}
+                    ready={ready}
+                    selected={selected}
+                    manager={manager}
+                    backHref={inboxHref(place)}
+                    onChanged={refresh}
+                    onActed={onActed}
+                    onTask={(taskId) => setTaskPanel({ taskId })}
+                    onManageQuickReplies={() => setQuickOpen(true)}
+                  />
+                ) : room ? (
+                  <RoomThread
+                    key={room.id}
+                    room={room}
+                    unread={ready.rooms?.list.find((item) => item.id === room.id)?.unread ?? 0}
+                    supportVisit={ready.supportVisit}
+                    backHref={inboxHref(place)}
+                    manages={ready.rooms?.manages ?? false}
+                    onChanged={refresh}
+                  />
+                ) : (
+                  <EmptyState
+                    illustration={<IllustrationEmail />}
+                    title={t("inbox-choose-title")}
+                    description={t("inbox-choose-body")}
+                  />
+                )}
+              </Box>
+              {selected ? (
+                <Box className="min-w-0 flex-[1_1_260px] xl:max-w-[320px]">
+                  <ContactColumn
+                    conversation={selected.conversation}
+                    contact={selected.contact}
+                    tasks={selected.tasks?.open ?? null}
+                    writable={!ready.supportVisit}
+                    onTask={(taskId) => setTaskPanel({ taskId })}
+                  />
+                </Box>
+              ) : null}
+            </Box>
           )}
 
           {showSimulator && ready.simulatorNumberId && (simulating || ready.counts.todas > 0 || selected) ? (
@@ -240,223 +369,63 @@ export default function InboxView({ state }: { state: InboxState }) {
               onDelivered={refresh}
             />
           ) : null}
+
+          <QuickRepliesPanel
+            open={quickOpen}
+            replies={ready.quickReplies}
+            writable={!ready.supportVisit}
+            onClose={() => setQuickOpen(false)}
+            onChanged={refresh}
+          />
+
+          {selected?.tasks ? (
+            <TaskPanel
+              open={taskPanel !== null}
+              taskId={taskPanel?.taskId ?? null}
+              create={{
+                origin: "conversation",
+                conversationId: selected.conversation.id,
+                label: t("inbox-task-of-conversation", { name: selected.conversation.name }),
+              }}
+              people={ready.team.map((person) => ({ id: person.id, name: person.name }))}
+              columns={selected.tasks.columns}
+              me={ready.me.id}
+              writable={!ready.supportVisit}
+              onClose={() => setTaskPanel(null)}
+              onChanged={() => refresh()}
+            />
+          ) : null}
         </>
       ) : null}
     </Box>
   );
 }
 
-type Ready = Extract<InboxState, { kind: "ready" }>;
-
 /**
- * The cards, the bar, the list of the view and the conversation open beside it. The view and the order go in the
- * address (the page reads them again); a search is asked of the server in the request's body, and read again each
- * time the page is, under the view and the order it was made in, the newest answer winning.
+ * "Som e aviso" (the canvas the owner approved on 2026-12-03): kept on this device. On, a short sound while the screen
+ * is in front of the person and the browser's notice when it is not; a browser that blocked the notices is said so.
  */
-function InboxList({ ready, manager, onChanged }: { ready: Ready; manager: boolean; onChanged: () => void }) {
+function NoticesButton({ attention }: { attention: ReturnType<typeof useAttention> }) {
   const t = useTranslations("product");
-  const router = useRouter();
-  const selected = ready.selected;
-  const module = ready.scope.current?.key ?? null;
-  const [routing, startRouting] = useTransition();
-  // The view and the order the person asked for, shown at once while the page reads them.
-  const [view, setView] = useState<InboxViewKey>(ready.view);
-  const [sort, setSort] = useState<InboxSort>(ready.sort);
-  useEffect(() => setView(ready.view), [ready.view]);
-  useEffect(() => setSort(ready.sort), [ready.sort]);
-
-  const [search, setSearch] = useState("");
-  const [searched, setSearched] = useState<Searched | null>(null);
-  const [searchBusy, setSearchBusy] = useState(false);
-  const [searchFailed, setSearchFailed] = useState(false);
-  /** What was asked last: an answer to an older question is not the list's. */
-  const asked = useRef(0);
-
-  const runSearch = useCallback(
-    async (text: string, forView: InboxViewKey, forSort: InboxSort) => {
-      const turn = (asked.current += 1);
-      if (text.trim() === "") {
-        setSearched(null);
-        setSearchBusy(false);
-        setSearchFailed(false);
-        return;
-      }
-      setSearchBusy(true);
-      let answer: Awaited<ReturnType<typeof searchInbox>>;
-      try {
-        answer = await searchInbox({ view: forView, sort: forSort, search: text, module });
-      } catch {
-        answer = { ok: false };
-      }
-      if (turn !== asked.current) return;
-      setSearchBusy(false);
-      if (!answer.ok) {
-        setSearchFailed(true);
-        return;
-      }
-      setSearchFailed(false);
-      setSearched({ text, view: forView, sort: forSort, ...answer.list });
-    },
-    [module],
-  );
-
-  // The page was read again (the screen's own refresh, a conversation opened, a message sent): a search in course
-  // is asked again too, under the view and the order the page now has.
-  const firstList = useRef(ready.conversations);
-  useEffect(() => {
-    if (firstList.current === ready.conversations) return;
-    firstList.current = ready.conversations;
-    if (search.trim() !== "") void runSearch(search, ready.view, ready.sort);
-  }, [ready.conversations, ready.view, ready.sort, search, runSearch]);
-
-  const go = (next: { view: InboxViewKey; sort: InboxSort }) => {
-    setView(next.view);
-    setSort(next.sort);
-    const query = { ...next, module };
-    startRouting(() => {
-      router.replace(selected ? conversationHref(selected.conversation.id, query) : inboxHref(query), {
-        scroll: false,
-      });
-    });
-    if (search.trim() !== "") void runSearch(search, next.view, next.sort);
-  };
-
-  const onSearch = (text: string) => {
-    setSearch(text);
-    void runSearch(text, view, sort);
-  };
-
-  // A search is the list once its answer is for what the bar now shows; the page's list otherwise.
-  const searching = search.trim() !== "";
-  const current = searching && searched && searched.view === view && searched.sort === sort ? searched : null;
-  const conversations = searching ? (current?.conversations ?? []) : ready.conversations;
-  const total = searching ? (current?.total ?? 0) : ready.total;
-  const counts = current?.counts ?? ready.counts;
-  // While the page reads another view, or a search is on its way, the list shown is not yet the bar's.
-  const stale = routing || view !== ready.view || sort !== ready.sort || (searching && (!current || searchBusy));
-
-  const views: ListView[] = INBOX_VIEWS.map((key) => ({
-    key,
-    label: t(`inbox-view-${key}`),
-    count: countText(counts[key]),
-    group: inboxViewGroup(key),
-  }));
-
-  const emptyKey = searching ? "inbox-search-empty-title" : (EMPTY_TITLE[view] ?? "inbox-empty-view");
-
+  const on = attention.setting === "on";
+  const blocked = on && attention.permission === "denied";
   return (
-    <>
-      <Grid container spacing={2.5} className={cn(selected ? "hidden lg:flex" : "flex")}>
-        {INBOX_CARDS.map((key) => (
-          <Grid key={key} size={{ xs: 6, md: 3 }}>
-            <NumberCard
-              icon={CARD[key].icon}
-              tone={CARD[key].tone}
-              label={t(`inbox-view-${key}`)}
-              hint={t(`inbox-card-${key}-hint`)}
-              value={countText(counts[key])}
-              onClick={() => go({ view: view === key ? "todas" : key, sort })}
-              pressed={view === key}
-            />
-          </Grid>
-        ))}
-      </Grid>
-
-      <Box className={cn(selected ? "hidden lg:block" : "block")}>
-        <ListBar
-          label={t("inbox-bar-label")}
-          viewsTitle={t("list-views-title")}
-          views={views}
-          view={view}
-          onView={(key) => {
-            if (isInboxView(key)) go({ view: key, sort });
-          }}
-          search={{
-            label: t("inbox-search-label"),
-            placeholder: t("list-bar-search"),
-            value: search,
-            onChange: onSearch,
-          }}
-          sort={{
-            label: t("list-bar-sort"),
-            options: INBOX_SORTS.map((key) => ({ key, label: t(`inbox-sort-${key}`) })),
-            value: sort,
-            onChange: (key) => {
-              if (isInboxSort(key)) go({ view, sort: key });
-            },
-          }}
-        />
-      </Box>
-
-      {searchFailed ? (
-        <Alert
-          severity="error"
-          className={cn("neutral bg-background-paper/60!", selected ? "hidden lg:flex" : "flex")}
-          action={
-            <Button color="inherit" size="small" onClick={() => void runSearch(search, view, sort)}>
-              {t("inbox-retry")}
-            </Button>
-          }
-        >
-          {t("inbox-search-failed")}
-        </Alert>
-      ) : null}
-
-      <Box className="flex flex-col gap-5 lg:flex-row lg:items-start">
-        <Box className={cn("w-full flex-none lg:block lg:w-96", selected ? "hidden" : "block")}>
-          <ConversationList
-            title={searching ? t("inbox-search-title") : t(`inbox-view-${view}`)}
-            conversations={conversations}
-            total={total}
-            sort={sort}
-            searching={searching}
-            stale={stale}
-            selectedId={selected?.conversation.id ?? null}
-            hrefOf={(id) => conversationHref(id, { view: ready.view, sort: ready.sort, module })}
-            empty={
-              stale
-                ? null
-                : {
-                    title: t(emptyKey),
-                    description: searching ? t("inbox-search-empty-body") : t("inbox-empty-view-body"),
-                    action: searching
-                      ? { label: t("inbox-search-clear"), onClick: () => onSearch("") }
-                      : view !== "todas"
-                        ? { label: t("inbox-view-all"), onClick: () => go({ view: "todas", sort }) }
-                        : undefined,
-                  }
-            }
-          />
-        </Box>
-        <Box className={cn("min-w-0 flex-1 lg:block", selected ? "block" : "hidden")}>
-          {selected ? (
-            <Thread
-              key={selected.conversation.id}
-              conversation={selected.conversation}
-              messages={selected.messages}
-              olderHidden={selected.olderHidden}
-              cases={selected.cases}
-              events={selected.events}
-              waitingReply={selected.waitingReply}
-              templates={ready.templates}
-              me={ready.me}
-              firmName={ready.firm.name}
-              supportVisit={ready.supportVisit}
-              manager={manager}
-              module={module}
-              backHref={inboxHref({ view: ready.view, sort: ready.sort, module })}
-              panel={ready.panel.available}
-              onChanged={onChanged}
-            />
-          ) : (
-            <EmptyState
-              illustration={<IllustrationEmail />}
-              title={t("inbox-choose-title")}
-              description={t("inbox-choose-body")}
-            />
-          )}
-        </Box>
-      </Box>
-    </>
+    <Box className="flex items-center gap-1">
+      <Button
+        variant="outlined"
+        color="grey"
+        startIcon={on ? <NiSoundOn size="small" /> : <NiSoundOff size="small" />}
+        aria-pressed={on}
+        disabled={attention.busy}
+        onClick={() => void (on ? attention.turnOff() : attention.turnOn())}
+      >
+        {on
+          ? blocked || attention.permission === "unsupported"
+            ? t("inbox-notices-sound")
+            : t("inbox-notices-on")
+          : t("inbox-notices-off")}
+      </Button>
+      <InfoHint label={blocked ? t("inbox-notices-blocked") : t("inbox-notices-hint")} />
+    </Box>
   );
 }

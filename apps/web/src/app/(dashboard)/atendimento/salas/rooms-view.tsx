@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
@@ -30,8 +31,8 @@ import StateLine from "@/components/product/state-line";
 import { TILE_TONE } from "@/components/product/tile-tone";
 import IllustrationSupport from "@/icons/illustrations/illustration-support";
 import NiArchive from "@/icons/nexture/ni-archive";
+import NiChevronRightSmall from "@/icons/nexture/ni-chevron-right-small";
 import NiMessages from "@/icons/nexture/ni-messages";
-import NiSendUpRight from "@/icons/nexture/ni-send-up-right";
 import NiUsers from "@/icons/nexture/ni-users";
 import { archiveRoom, saveRoom } from "@/lib/chatwoot/room-actions";
 import { FIRM_FUNCTIONS, type FirmFunction, FUNCTION_LABEL_KEY } from "@/lib/firm/roles";
@@ -45,11 +46,8 @@ export type RoomItem = {
   archiveReason: string | null;
   /** The person looking is in it. */
   mine: boolean;
-  /** The panel has the room. */
-  inPanel: boolean;
-  /** Something of it changed after the panel was last brought up to it. */
-  behind: boolean;
-  members: { id: string; inPanel: boolean }[];
+  /** Who is in it. */
+  members: string[];
 };
 export type RoomsState =
   | { kind: "unavailable" }
@@ -59,6 +57,8 @@ export type RoomsState =
       kind: "ready";
       me: string;
       manages: boolean;
+      /** The page opens on a new room's panel (`?nova=1`, from the attendance screen). */
+      startNew: boolean;
       rooms: RoomItem[];
       team: RoomPerson[];
       panel: { available: boolean; error: string | null };
@@ -103,11 +103,12 @@ const isFirmFunction = (value: string | null): value is FirmFunction =>
   (FIRM_FUNCTIONS as readonly string[]).includes(value ?? "");
 
 /**
- * The team's rooms (migration 0238): where the firm's people talk among themselves, outside a client's conversation,
- * in the panel of attendance. Somebody comes here to open their room; success is the room open in the panel, one
- * click away. Who administers the firm or a partner also makes the rooms, chooses who is in each, renames and
- * archives them (a registration: the list with its views and its "Nova sala", the side panel, the archive with its
- * reason). A colleague who has not entered the panel yet joins the room when they first do, and the card says so.
+ * The team's rooms (migration 0238, their messages in ONE since 0329): where the firm's people talk among themselves,
+ * beside the clients' conversations. Somebody comes here to make a room or change who is in it; a room is read and
+ * written in the attendance screen, one click away ("Abrir a sala"). Who administers the firm or a partner makes the
+ * rooms, chooses who is in each, renames and archives them (a registration: the list with its views and its "Nova
+ * sala", the side panel, the archive with its reason). What a room held in the panel is read there while the panel
+ * stands beside ONE, from the room's menu.
  */
 export default function RoomsView({ state }: { state: RoomsState }) {
   const t = useTranslations("product");
@@ -128,11 +129,6 @@ export default function RoomsView({ state }: { state: RoomsState }) {
       {ready?.panel.error ? (
         <Alert severity="warning" className="neutral bg-background-paper/60!">
           {t(PANEL_ERRORS[ready.panel.error] ?? "inbox-panel-error")}
-        </Alert>
-      ) : null}
-      {ready && !ready.panel.available ? (
-        <Alert severity="info" className="neutral bg-background-paper/60!">
-          {t("rooms-panel-off")}
         </Alert>
       ) : null}
 
@@ -172,11 +168,24 @@ function RoomsList({ ready }: { ready: Ready }) {
   const router = useRouter();
   const [view, setView] = useState<View>("ativas");
   const [search, setSearch] = useState("");
-  const [editing, setEditing] = useState<RoomItem | "new" | null>(null);
+  const [editing, setEditing] = useState<RoomItem | "new" | null>(ready.startNew ? "new" : null);
   const [archiving, setArchiving] = useState<RoomItem | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   const people = new Map(ready.team.map((person) => [person.id, person]));
+
+  // A panel opened by the address leaves it on closing, so the page read again does not open it once more.
+  const close = () => {
+    setEditing(null);
+    if (ready.startNew) router.replace("/atendimento/salas", { scroll: false });
+  };
+  // A room made from the attendance screen opens there: that is where the person was going.
+  const saved = (id: string | null, made: boolean) => {
+    setEditing(null);
+    if (made && ready.startNew && id) router.push(`/atendimento?sala=${id}`);
+    else if (ready.startNew) router.replace("/atendimento/salas", { scroll: false });
+    else router.refresh();
+  };
   const active = ready.rooms.filter((room) => !room.archivedAt);
   const archived = ready.rooms.filter((room) => room.archivedAt);
   const words = search.trim().toLocaleLowerCase("pt-BR");
@@ -195,16 +204,7 @@ function RoomsList({ ready }: { ready: Ready }) {
           action={ready.manages ? { label: t("rooms-new"), onClick: () => setEditing("new") } : undefined}
         />
         {editing ? (
-          <RoomPanel
-            room={null}
-            me={ready.me}
-            team={ready.team}
-            onClose={() => setEditing(null)}
-            onSaved={() => {
-              setEditing(null);
-              router.refresh();
-            }}
-          />
+          <RoomPanel room={null} me={ready.me} team={ready.team} onClose={close} onSaved={(id) => saved(id, true)} />
         ) : null}
       </>
     );
@@ -287,11 +287,8 @@ function RoomsList({ ready }: { ready: Ready }) {
           room={editing === "new" ? null : editing}
           me={ready.me}
           team={ready.team}
-          onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            router.refresh();
-          }}
+          onClose={close}
+          onSaved={(id) => saved(id, editing === "new")}
         />
       ) : null}
       {archiving ? (
@@ -320,7 +317,7 @@ function RoomsList({ ready }: { ready: Ready }) {
   );
 }
 
-/** One room: who is in it, where it stands in the panel, and the one way in. */
+/** One room: who is in it and the one way in, the attendance screen. */
 function RoomCard({
   room,
   people,
@@ -340,14 +337,34 @@ function RoomCard({
 }) {
   const t = useTranslations("product");
   const titleId = `room-${room.id}`;
-  const members = room.members.map((member) => ({ ...member, person: people.get(member.id) ?? null }));
+  const members = room.members.map((id) => ({ id, person: people.get(id) ?? null }));
   const names = members.map((member) => member.person?.name).filter((name): name is string => Boolean(name));
-  const outside = members.filter((member) => !member.inPanel && member.person).map((member) => member.person!.name);
   const shownNames =
     names.length > 3
       ? t("rooms-names-more", { names: names.slice(0, 3).join(", "), count: names.length - 3 })
       : names.join(", ");
-  const preparing = !room.archivedAt && panel && (room.behind || !room.inPanel);
+  const open = !room.archivedAt && room.mine;
+  // What the room held in the panel is read there while the panel stands beside ONE.
+  const inPanel = open && panel;
+  const actions = [
+    ...(manages
+      ? room.archivedAt
+        ? [{ key: "restore", label: t("rooms-restore"), onClick: onRestore }]
+        : [
+            { key: "edit", label: t("rooms-edit"), onClick: onEdit },
+            { key: "archive", label: t("rooms-archive"), onClick: onArchive },
+          ]
+      : []),
+    ...(inPanel
+      ? [
+          {
+            key: "panel",
+            label: t("rooms-open-panel"),
+            onClick: () => window.open(`/atendimento/painel?sala=${room.id}`, "_blank", "noopener"),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <Card component="article" aria-labelledby={titleId} className="h-full">
@@ -370,18 +387,8 @@ function RoomCard({
               {t("rooms-members", { count: members.length })}
             </Typography>
           </Box>
-          {manages ? (
-            <QuickActions
-              label={t("rooms-actions", { name: room.name })}
-              actions={
-                room.archivedAt
-                  ? [{ key: "restore", label: t("rooms-restore"), onClick: onRestore }]
-                  : [
-                      { key: "edit", label: t("rooms-edit"), onClick: onEdit },
-                      { key: "archive", label: t("rooms-archive"), onClick: onArchive },
-                    ]
-              }
-            />
+          {actions.length > 0 ? (
+            <QuickActions label={t("rooms-actions", { name: room.name })} actions={actions} />
           ) : null}
         </Box>
 
@@ -409,23 +416,16 @@ function RoomCard({
           {room.archivedAt ? (
             <StateLine tone="info">{t("rooms-archived", { reason: room.archiveReason ?? "" })}</StateLine>
           ) : null}
-          {preparing ? <StateLine tone="waiting">{t("rooms-preparing")}</StateLine> : null}
-          {!room.archivedAt && outside.length > 0 ? (
-            <StateLine tone="info">
-              {t("rooms-outside", { names: outside.join(", "), count: outside.length })}
-            </StateLine>
-          ) : null}
           {!room.archivedAt && !room.mine ? <StateLine tone="info">{t("rooms-not-in")}</StateLine> : null}
         </Box>
 
-        {!room.archivedAt && room.mine && panel ? (
+        {open ? (
           <Box className="mt-auto flex">
             <Button
               variant="contained"
-              href={`/atendimento/painel?sala=${room.id}`}
-              target="_blank"
-              rel="noopener"
-              startIcon={<NiSendUpRight size="small" />}
+              href={`/atendimento?sala=${room.id}`}
+              LinkComponent={Link}
+              endIcon={<NiChevronRightSmall size="small" />}
             >
               {t("rooms-open")}
             </Button>
@@ -448,13 +448,12 @@ function RoomPanel({
   me: string;
   team: RoomPerson[];
   onClose: () => void;
-  onSaved: () => void;
+  /** The room's id, when the database said it. */
+  onSaved: (id: string | null) => void;
 }) {
   const t = useTranslations("product");
   const [name, setName] = useState(room?.name ?? "");
-  const [chosen, setChosen] = useState<Set<string>>(
-    () => new Set(room ? room.members.map((member) => member.id) : [me]),
-  );
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set(room ? room.members : [me]));
   const [busy, setBusy] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [peopleError, setPeopleError] = useState<string | null>(null);
@@ -480,7 +479,7 @@ function RoomPanel({
     setProblem(null);
     try {
       const result = await saveRoom(room?.id ?? null, clean, [...chosen]);
-      if (result.ok) onSaved();
+      if (result.ok) onSaved(result.id);
       else if (result.code === "name_taken" || result.code === "invalid_name") setNameError(t(errorKey(result.code)));
       else if (result.code === "no_members") setPeopleError(t(errorKey(result.code)));
       else setProblem(t(errorKey(result.code)));

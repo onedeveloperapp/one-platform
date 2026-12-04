@@ -120,8 +120,9 @@ insert into res values ('waiting_named', public.firm_inbox('b1100000-0000-4000-8
 insert into res values ('module', public.firm_inbox('b1100000-0000-4000-8000-00000000000a', null, null, 'direito-do-passageiro'));
 reset role;
 
+-- The views of 0110, each with its count; the attendance screen's own views (0327) are counted in their own test.
 select ok(
-  pg_temp.got('all', '{counts}')::jsonb = '{"todas": 7, "esperando": 3, "fechando": 1, "chamou": 1, "resposta": 1,
+  pg_temp.got('all', '{counts}')::jsonb @> '{"todas": 7, "esperando": 3, "fechando": 1, "chamou": 1, "resposta": 1,
     "com-pessoa": 1, "nao-lidas": 1, "falhou": 1, "pararam": 1}'::jsonb
     and pg_temp.got('all', '{total}')::int = 7,
   'every view of the firm is counted over all its conversations, none of another firm''s'

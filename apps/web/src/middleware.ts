@@ -290,7 +290,8 @@ export const config = {
     // Skip static assets and image optimization; run everywhere else.
     // `videos` belongs here for the same reason `images` does: a file under
     // `public/` has no session to refresh, and without it every <video> on a
-    // public page answered a 307 to /auth/sign-in.
-    "/((?!_next/static|_next/image|favicon|images|videos|initial-loader|assets|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js)$).*)",
+    // public page answered a 307 to /auth/sign-in. A browser asks for the app's
+    // manifest (`/one.webmanifest`) with no cookie at all, so it is skipped too.
+    "/((?!_next/static|_next/image|favicon|images|videos|initial-loader|assets|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|webmanifest)$).*)",
   ],
 };

@@ -44,6 +44,17 @@ export const whatsappSweeps: Sweep[] = [
       return { claimed: report.claimed, stored: report.stored, failed: report.failed, waiting: report.waiting };
     },
   },
+  // What a person of the firm left to go later (0328): sent at its hour, at the beat that follows it; its author
+  // told when it could not go.
+  {
+    key: "whatsapp-scheduled",
+    when: { every: 5 },
+    whileUsed: true,
+    run: async (service) => {
+      const { sendDueScheduled } = await import("@/lib/whatsapp/scheduled-work");
+      return sendDueScheduled(service);
+    },
+  },
   // The firm's business profile in its brand and data (0262), written again only when it changes.
   {
     key: "whatsapp-profile",

@@ -108,6 +108,7 @@ describe("the platform's sweeps (2026-11-04)", () => {
         "whatsapp-media",
         "whatsapp-outbox",
         "whatsapp-profile",
+        "whatsapp-scheduled",
       ].sort(),
     );
   });

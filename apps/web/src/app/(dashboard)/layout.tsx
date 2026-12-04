@@ -1,8 +1,10 @@
 import "@/style/global.css";
 
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
+import { BRAND } from "@/brand";
 import DashboardShell from "@/components/layout/dashboard-shell";
 import { readFinanceAccess } from "@/lib/finance/read";
 import { resolveGate } from "@/lib/firm/gate";
@@ -12,6 +14,15 @@ import { sweepWhileUsed } from "@/lib/jobs/while-used";
 import { getMemberContext } from "@/lib/member/context";
 import { moduleMenuOf } from "@/lib/modules/offer";
 import { moduleOf } from "@/lib/modules/registry";
+
+/**
+ * ONE installed on a phone opens on the attendance screen and takes its notices (M7, round 1): the manifest is linked
+ * from the logged area only, never from the public site.
+ */
+export const metadata: Metadata = {
+  manifest: "/one.webmanifest",
+  appleWebApp: { capable: true, title: BRAND.name, statusBarStyle: "default" },
+};
 
 /**
  * The logged area. Before drawing anything it decides whether this person may
