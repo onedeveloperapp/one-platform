@@ -446,6 +446,9 @@ function FunnelReady({ state, crumbs }: { state: Ready; crumbs: { label: string;
   };
 
   const numbers = funnel.numbers;
+  // A funnel with nothing yet (no card, no lead of the month, no origin) says so once, in the board's empty state:
+  // three cards of zero and the origins' own empty state beside it said the same thing three times.
+  const nothing = funnel.cards.length === 0 && numbers.leads === 0 && funnel.origins.length === 0;
   const total = originsTotal(funnel.origins);
   const totalRate = originRate(total);
   const months = recentMonths(now, 12, zone);
@@ -516,71 +519,75 @@ function FunnelReady({ state, crumbs }: { state: Ready; crumbs: { label: string;
             </TextField>
           </Box>
 
-          <Box className="grid gap-4 sm:grid-cols-3">
-            <NumberCard
-              icon={<NiMoney size="medium" />}
-              tone="primary"
-              label={t("funil-number-open")}
-              value={numbers.openWithValue > 0 ? reais(numbers.openValueCents) : t("funil-no-value-number")}
-              ratio={
-                numbers.open > 0
-                  ? {
-                      part: numbers.openWithValue,
-                      whole: numbers.open,
-                      text: isModule
-                        ? t("funil-number-open-module", { count: numbers.open })
-                        : t("funil-number-open-area", { part: numbers.openWithValue, whole: numbers.open }),
-                      label: t("funil-number-open-share", { part: numbers.openWithValue, whole: numbers.open }),
-                    }
-                  : null
-              }
-            />
-            <NumberCard
-              icon={<NiUsers size="medium" />}
-              tone="accent-1"
-              label={t("funil-number-leads")}
-              value={String(numbers.leads)}
-              ratio={
-                numbers.leads > 0
-                  ? {
-                      part: numbers.won,
-                      whole: numbers.leads,
-                      text: t("funil-number-leads-detail", { won: numbers.won, lost: numbers.lost }),
-                      label: t("funil-number-leads-share", { part: numbers.won, whole: numbers.leads }),
-                    }
-                  : null
-              }
-            />
-            <NumberCard
-              icon={<NiRobot size="medium" />}
-              tone="accent-2"
-              label={t("funil-number-alone")}
-              value={
-                numbers.leads > 0
-                  ? t("funil-number-alone-value", { part: numbers.alone, whole: numbers.leads })
-                  : String(numbers.alone)
-              }
-              ratio={
-                numbers.leads > 0
-                  ? {
-                      part: numbers.alone,
-                      whole: numbers.leads,
-                      text: t("funil-number-alone-detail"),
-                      label: t("funil-number-alone-share", { part: numbers.alone, whole: numbers.leads }),
-                    }
-                  : null
-              }
-            />
-          </Box>
+          {nothing ? null : (
+            <Box className="grid gap-4 sm:grid-cols-3">
+              <NumberCard
+                icon={<NiMoney size="medium" />}
+                tone="primary"
+                label={t("funil-number-open")}
+                value={numbers.openWithValue > 0 ? reais(numbers.openValueCents) : t("funil-no-value-number")}
+                ratio={
+                  numbers.open > 0
+                    ? {
+                        part: numbers.openWithValue,
+                        whole: numbers.open,
+                        text: isModule
+                          ? t("funil-number-open-module", { count: numbers.open })
+                          : t("funil-number-open-area", { part: numbers.openWithValue, whole: numbers.open }),
+                        label: t("funil-number-open-share", { part: numbers.openWithValue, whole: numbers.open }),
+                      }
+                    : null
+                }
+              />
+              <NumberCard
+                icon={<NiUsers size="medium" />}
+                tone="accent-1"
+                label={t("funil-number-leads")}
+                value={String(numbers.leads)}
+                ratio={
+                  numbers.leads > 0
+                    ? {
+                        part: numbers.won,
+                        whole: numbers.leads,
+                        text: t("funil-number-leads-detail", { won: numbers.won, lost: numbers.lost }),
+                        label: t("funil-number-leads-share", { part: numbers.won, whole: numbers.leads }),
+                      }
+                    : null
+                }
+              />
+              <NumberCard
+                icon={<NiRobot size="medium" />}
+                tone="accent-2"
+                label={t("funil-number-alone")}
+                value={
+                  numbers.leads > 0
+                    ? t("funil-number-alone-value", { part: numbers.alone, whole: numbers.leads })
+                    : String(numbers.alone)
+                }
+                ratio={
+                  numbers.leads > 0
+                    ? {
+                        part: numbers.alone,
+                        whole: numbers.leads,
+                        text: t("funil-number-alone-detail"),
+                        label: t("funil-number-alone-share", { part: numbers.alone, whole: numbers.leads }),
+                      }
+                    : null
+                }
+              />
+            </Box>
+          )}
 
           <Box className="flex flex-col gap-2">
-            <Typography variant="body2" className="text-text-secondary">
-              {isModule
-                ? t("funil-board-module")
-                : funnel.mode === "auto"
-                  ? t("funil-board-auto")
-                  : t("funil-board-approval")}
-            </Typography>
+            {funnel.cards.length > 0 ? (
+              <Typography variant="body2" className="text-text-secondary">
+                {isModule
+                  ? t("funil-board-module")
+                  : funnel.mode === "auto"
+                    ? t("funil-board-auto")
+                    : t("funil-board-approval")}
+              </Typography>
+            ) : null}
             {funnel.cards.length === 0 ? (
               <Card>
                 <CardContent>
@@ -631,75 +638,77 @@ function FunnelReady({ state, crumbs }: { state: Ready; crumbs: { label: string;
             )}
           </Box>
 
-          <Card>
-            <CardContent className="flex flex-col gap-3">
-              <CardTitle
-                id="funnel-origins"
-                icon={<NiChartFunnel size="medium" />}
-                title={t("funil-origins-title")}
-                description={t("funil-origins-description")}
-                detail={monthName(month)}
-              />
-              {funnel.origins.length === 0 ? (
-                <EmptyState
-                  icon={<NiChartFunnel size="large" />}
-                  illustration={<IllustrationAnalytics />}
-                  title={t("funil-origins-empty", { month: monthName(month) })}
-                  description={t("funil-origins-empty-body")}
-                  layout="row"
-                  framed={false}
-                  titleAs="h3"
+          {nothing ? null : (
+            <Card>
+              <CardContent className="flex flex-col gap-3">
+                <CardTitle
+                  id="funnel-origins"
+                  icon={<NiChartFunnel size="medium" />}
+                  title={t("funil-origins-title")}
+                  description={t("funil-origins-description")}
+                  detail={monthName(month)}
                 />
-              ) : (
-                <Box className="overflow-x-auto">
-                  <Table size="small" aria-labelledby="funnel-origins">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>{t("funil-origins-origin")}</TableCell>
-                        <TableCell align="right">{t("funil-origins-leads")}</TableCell>
-                        <TableCell align="right">{t("funil-origins-qualified")}</TableCell>
-                        <TableCell align="right">{t("funil-origins-cases")}</TableCell>
-                        <TableCell align="right">{t("funil-origins-rate")}</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {funnel.origins.map((origin) => {
-                        const rate = originRate(origin);
-                        return (
-                          <TableRow key={origin.origin}>
-                            <TableCell>{t(originKey(origin.origin))}</TableCell>
-                            <TableCell align="right">{origin.leads}</TableCell>
-                            <TableCell align="right">{origin.qualified}</TableCell>
-                            <TableCell align="right">{origin.cases}</TableCell>
-                            <TableCell align="right" className={rate === null ? "text-text-secondary" : undefined}>
-                              {rate === null ? t("funil-origins-few") : t("funil-origins-percent", { rate })}
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                      <TableRow>
-                        <TableCell className="font-medium">{t("funil-origins-total")}</TableCell>
-                        <TableCell align="right" className="font-medium">
-                          {total.leads}
-                        </TableCell>
-                        <TableCell align="right" className="font-medium">
-                          {total.qualified}
-                        </TableCell>
-                        <TableCell align="right" className="font-medium">
-                          {total.cases}
-                        </TableCell>
-                        <TableCell align="right" className="font-medium">
-                          {totalRate === null
-                            ? t("funil-origins-few")
-                            : t("funil-origins-percent", { rate: totalRate })}
-                        </TableCell>
-                      </TableRow>
-                    </TableBody>
-                  </Table>
-                </Box>
-              )}
-            </CardContent>
-          </Card>
+                {funnel.origins.length === 0 ? (
+                  <EmptyState
+                    icon={<NiChartFunnel size="large" />}
+                    illustration={<IllustrationAnalytics />}
+                    title={t("funil-origins-empty", { month: monthName(month) })}
+                    description={t("funil-origins-empty-body")}
+                    layout="row"
+                    framed={false}
+                    titleAs="h3"
+                  />
+                ) : (
+                  <Box className="overflow-x-auto">
+                    <Table size="small" aria-labelledby="funnel-origins">
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>{t("funil-origins-origin")}</TableCell>
+                          <TableCell align="right">{t("funil-origins-leads")}</TableCell>
+                          <TableCell align="right">{t("funil-origins-qualified")}</TableCell>
+                          <TableCell align="right">{t("funil-origins-cases")}</TableCell>
+                          <TableCell align="right">{t("funil-origins-rate")}</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {funnel.origins.map((origin) => {
+                          const rate = originRate(origin);
+                          return (
+                            <TableRow key={origin.origin}>
+                              <TableCell>{t(originKey(origin.origin))}</TableCell>
+                              <TableCell align="right">{origin.leads}</TableCell>
+                              <TableCell align="right">{origin.qualified}</TableCell>
+                              <TableCell align="right">{origin.cases}</TableCell>
+                              <TableCell align="right" className={rate === null ? "text-text-secondary" : undefined}>
+                                {rate === null ? t("funil-origins-few") : t("funil-origins-percent", { rate })}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                        <TableRow>
+                          <TableCell className="font-medium">{t("funil-origins-total")}</TableCell>
+                          <TableCell align="right" className="font-medium">
+                            {total.leads}
+                          </TableCell>
+                          <TableCell align="right" className="font-medium">
+                            {total.qualified}
+                          </TableCell>
+                          <TableCell align="right" className="font-medium">
+                            {total.cases}
+                          </TableCell>
+                          <TableCell align="right" className="font-medium">
+                            {totalRate === null
+                              ? t("funil-origins-few")
+                              : t("funil-origins-percent", { rate: totalRate })}
+                          </TableCell>
+                        </TableRow>
+                      </TableBody>
+                    </Table>
+                  </Box>
+                )}
+              </CardContent>
+            </Card>
+          )}
         </>
       )}
 

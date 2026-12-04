@@ -10054,7 +10054,7 @@
     "funil-when-hours": "há {n} h",
     "funil-when-yesterday": "ontem",
     "funil-when-day": "{day}",
-    "people-leads-in-funnel": "Ver os leads no Funil",
+    "people-leads-in-funnel": "Ver o Funil",
     "segments-page-title": "Segmentos",
     "segments-load-error": "Não foi possível ler os segmentos agora.",
     "people-funnel-share": "{part} de {count} pessoas, {share}%",
