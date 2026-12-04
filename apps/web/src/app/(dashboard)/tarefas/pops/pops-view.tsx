@@ -21,21 +21,26 @@ import {
   Typography,
 } from "@mui/material";
 
+import DocumentSlot, { type SlotState } from "@/components/cases/document-slot";
 import ConfirmActionDialog from "@/components/product/confirm-action-dialog";
 import EmptyState from "@/components/product/empty-state";
 import ListBar from "@/components/product/list-bar";
 import PageHeader from "@/components/product/page-header";
 import QuickActions from "@/components/product/quick-actions";
 import SidePanel from "@/components/product/side-panel";
+import StateLine from "@/components/product/state-line";
 import StatusChip from "@/components/product/status-chip";
 import { TILE_TONE, type TileTone } from "@/components/product/tile-tone";
 import IllustrationConfigure from "@/icons/illustrations/illustration-configure";
 import NiCalendarClock from "@/icons/nexture/ni-calendar-clock";
+import NiDocumentFull from "@/icons/nexture/ni-document-full";
 import NiFolder from "@/icons/nexture/ni-folder";
 import NiListCheck from "@/icons/nexture/ni-list-check";
 import NiPlus from "@/icons/nexture/ni-plus";
 import NiUsers from "@/icons/nexture/ni-users";
+import { mimeOf, uploadToSignedUrl } from "@/lib/files/browser-upload";
 import { archivePop, savePop } from "@/lib/tasks/actions";
+import { readPopDocument, startPopUpload } from "@/lib/tasks/pop-document-actions";
 import {
   FIRM_FUNCTIONS,
   type FirmFunction,
@@ -444,6 +449,15 @@ export default function PopsView({ state }: { state: PopsState }) {
   );
 }
 
+/** Why ONE could not read the firm's written procedure, as its slot says it; the POP stays to be written by hand. */
+const POP_READ_FAILED: Record<string, string> = {
+  not_allowed: "pops-doc-failed-not-allowed",
+  type_not_allowed: "pops-doc-failed-type",
+  unsupported_type: "pops-doc-failed-type",
+  too_large: "pops-doc-failed-large",
+  unreadable: "pops-doc-failed-unreadable",
+};
+
 /** The editor of a POP: its name, what pulls it, and its tasks, each with when and who. */
 function PopPanel({
   draft,
@@ -465,6 +479,48 @@ function PopPanel({
   const t = useTranslations("product");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [slot, setSlot] = useState<SlotState>({ kind: "empty" });
+  const [fileName, setFileName] = useState<string | null>(null);
+  // A new POP starts from the firm's own written procedure, when it has one: ONE drafts it, the person checks it.
+  const readDocument = async (file: File) => {
+    setFileName(file.name);
+    setSlot({ kind: "reading" });
+    const mime = mimeOf(file);
+    const started = await startPopUpload({ name: file.name, mime, bytes: file.size });
+    if (!started.ok)
+      return setSlot({ kind: "failed", sentence: t(POP_READ_FAILED[started.code] ?? "pops-doc-failed") });
+    const uploaded = await uploadToSignedUrl({
+      storagePath: started.storagePath,
+      uploadToken: started.uploadToken,
+      file,
+      contentType: mime,
+    });
+    if (!uploaded) return setSlot({ kind: "failed", sentence: t("pops-doc-failed") });
+    const answer = await readPopDocument({ fileId: started.fileId });
+    if (!answer.ok) return setSlot({ kind: "failed", sentence: t(POP_READ_FAILED[answer.code] ?? "pops-doc-failed") });
+    const read = answer.read;
+    if (!read.isProcedure || read.steps.length === 0) {
+      return setSlot({ kind: "read", tone: "attention", sentence: t("pops-doc-not-procedure") });
+    }
+    onChange({
+      ...draft,
+      name: draft.name.trim() ? draft.name : read.name,
+      trigger: read.trigger,
+      acts: read.trigger === "deadline" ? draft.acts : [],
+      steps: read.steps.map(stepDraft),
+    });
+    setSlot({
+      kind: "read",
+      tone: read.note || read.trigger === "deadline" ? "attention" : "positive",
+      sentence: [
+        t("pops-doc-read", { count: read.steps.length }),
+        read.trigger === "deadline" ? t("pops-doc-acts") : null,
+        read.note || null,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    });
+  };
   const setStep = (index: number, patch: Partial<StepDraft>) =>
     onChange({ ...draft, steps: draft.steps.map((step, at) => (at === index ? { ...step, ...patch } : step)) });
   const moveStep = (index: number, by: number) => {
@@ -519,6 +575,30 @@ function PopPanel({
         <Alert severity="error" className="neutral bg-background-paper/60!">
           {problem}
         </Alert>
+      ) : null}
+      {!draft.popId && editable ? (
+        <Box component="ul" className="m-0 flex list-none flex-col gap-2 p-0">
+          <DocumentSlot
+            id="pops-document"
+            icon={<NiDocumentFull size="medium" className={TILE_TONE.primary.text} />}
+            title={t("pops-doc-slot")}
+            hint={t("pops-doc-slot-hint")}
+            state={slot}
+            fileName={fileName}
+            primary={slot.kind === "empty"}
+            disabled={busy}
+            labels={{
+              send: t("prefill-send"),
+              again: t("prefill-again"),
+              sending: t("prefill-sending"),
+              reading: t("prefill-reading"),
+              read: t("prefill-read"),
+              failed: t("prefill-failed"),
+            }}
+            onFile={(picked) => void readDocument(picked)}
+          />
+          {slot.kind === "empty" ? <StateLine tone="info">{t("pops-doc-or-hand")}</StateLine> : null}
+        </Box>
       ) : null}
       <TextField
         label={t("pops-field-name")}

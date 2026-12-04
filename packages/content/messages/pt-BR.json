@@ -11447,7 +11447,18 @@
     "vagas-error-already": "Esta pessoa já está na vaga.",
     "vagas-error-not-in-bank": "Esta pessoa não está no banco de talentos.",
     "vagas-error-upload": "O arquivo não chegou. Tente de novo.",
-    "vagas-error-failed": "Não foi possível salvar agora. Tente de novo."
+    "vagas-error-failed": "Não foi possível salvar agora. Tente de novo.",
+    "pops-doc-slot": "O procedimento que o escritório já escreve",
+    "pops-doc-slot-hint": "Um PDF ou um Word. O ONE propõe as etapas, os prazos e quem faz; o arquivo não fica guardado.",
+    "pops-doc-or-hand": "Sem um procedimento escrito, escreva as etapas abaixo.",
+    "pops-doc-read": "{count, plural, one {O ONE leu # etapa.} other {O ONE leu # etapas.}} Confira: o ONE pode errar.",
+    "pops-doc-acts": "Diga a que prazos este POP se aplica.",
+    "pops-doc-not-procedure": "O ONE não achou etapas neste documento. Envie outro ou escreva o POP abaixo.",
+    "pops-doc-failed": "O ONE não conseguiu ler este documento. Escreva o POP abaixo.",
+    "pops-doc-failed-not-allowed": "Só quem decide pelo escritório ou a controladoria escreve os POPs.",
+    "pops-doc-failed-type": "Envie o procedimento em PDF ou Word.",
+    "pops-doc-failed-large": "O arquivo passa de 20 MB.",
+    "pops-doc-failed-unreadable": "O Word não trouxe texto para ler. Envie um PDF."
   },
   "auth": {
     "continue": "Continuar",
