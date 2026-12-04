@@ -90,4 +90,38 @@ describe("what waits in the books (0127)", () => {
       expect(product[item.label.key], item.label.key).toBeTruthy();
     }
   });
+
+  it("tells who decides for the firm of each bill whose reminders ended unpaid, the rest in one line (0321)", () => {
+    const attention = readFinanceAttention({
+      lines: { count: 0 },
+      late: [],
+      apart: { count: 0 },
+      bills: { receive_late: 2, receive_late_cents: 150000 },
+      reminders_ended: {
+        count: 3,
+        cents: 250000,
+        bills: [
+          { id: "b1", counterparty: "Maria Exemplo", cents: 100000, due_on: "2026-11-20" },
+          { id: "b2", counterparty: null, cents: 50000, due_on: "2026-11-22" },
+          { id: null, cents: 1 },
+        ],
+      },
+    });
+    expect(attention?.remindersEnded?.bills).toHaveLength(2);
+    const { one } = financeAttentionGroups(attention!);
+    expect(one.map((item) => [item.id, item.label.key, item.count])).toEqual([
+      ["finance:reminders-ended:b1", "pending-finance-reminders-ended", 1],
+      ["finance:reminders-ended:b2", "pending-finance-reminders-ended-plain", 1],
+      ["finance:reminders-ended:more", "pending-finance-reminders-ended-more", 1],
+      ["finance:bills:charge", "pending-finance-charge", 2],
+    ]);
+    expect(one[0].label.values).toEqual({ who: "Maria Exemplo", value: "R$ 1.000,00", day: "20/11" });
+    for (const item of one) {
+      expect(product[item.label.key], item.label.key).toBeTruthy();
+      if (item.detail) expect(product[item.detail.key], item.detail.key).toBeTruthy();
+    }
+    expect(
+      readFinanceAttention({ lines: { count: 0 }, late: [], apart: { count: 0 } })?.remindersEnded,
+    ).toBeUndefined();
+  });
 });

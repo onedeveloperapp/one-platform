@@ -173,9 +173,18 @@ const ptBR = {
     body: `${what} pode ter chegado ao ${system} sem o ONE ler a resposta. ${step} Nada dela é enviado de novo antes disso.`,
   }),
 
+  /**
+   * A bill's reminders ended with nothing paid (0321): seven days after its day, to who decides for the firm. `who` is
+   * the client's name, `amount` what is left of it and `day` its due day, both already formatted.
+   */
+  billRemindersEnded: (who: string, amount: string, day: string): BellText => ({
+    title: "Os lembretes de uma conta terminaram",
+    body: `${who ? `A conta de ${who}` : "Uma conta"}, de ${amount}, venceu em ${day} e o extrato não trouxe o pagamento. O ONE não escreve mais ao cliente: decida o que fazer em Contas.`,
+  }),
+
   /** A colleague named a person in a comment of a task (0320). `who` is the colleague's name, `task` the task's. */
   taskMention: (who: string, task: string): BellText => ({
-    title: "Você foi citado numa tarefa",
+    title: "Citaram você numa tarefa",
     body: `${who} comentou a tarefa "${task}" e citou você.`,
   }),
 

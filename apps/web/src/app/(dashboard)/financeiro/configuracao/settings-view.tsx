@@ -4,6 +4,7 @@ import FinanceGate from "../finance-gate";
 import type { FinanceState } from "../load-finance";
 import AccountantCard from "./accountant-card";
 import FeeTermsCard from "./fee-terms-card";
+import PaymentInfoCard from "./payment-info-card";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -303,6 +304,8 @@ function Settings({ state }: { state: Ready }) {
         factor={state.factor}
         contract={state.feeContract ?? null}
       />
+
+      <PaymentInfoCard info={state.paymentInfo} configures={configures} factor={state.factor} />
 
       <AccountantCard accountant={state.accountant} configures={configures} factor={state.factor} />
 

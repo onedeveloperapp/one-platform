@@ -7,6 +7,7 @@ import { type FeeTerms, feeTermsOf } from "@/lib/cases/fees";
 import { type FinanceAttention, readFinanceAttention } from "@/lib/finance/attention";
 import { type FinanceBill, type FinanceSeries, readFinanceSeries } from "@/lib/finance/bills";
 import type { FinanceHome, FinanceLevel } from "@/lib/finance/books";
+import { type FirmPaymentInfo, readFirmPaymentInfo } from "@/lib/finance/payment-info";
 import {
   type FinanceAccountant,
   type FinanceAccountRow,
@@ -67,6 +68,10 @@ export type FinanceState =
       feeContract: string | null;
       /** The firm's accountant (0166), when the page shows them; null when none is registered or unread. */
       accountant: FinanceAccountant | null;
+      /** How the firm's client pays it (0321), when the page shows it; null when none is given or unread. */
+      paymentInfo: FirmPaymentInfo | null;
+      /** The firm's reminder of payment is on (0321): the bills say where their ladder stands. */
+      remindersOn: boolean;
       readLabel: string;
     }
   /** The books are not open yet: who decides for the firm opens them; anybody else is told so. */
@@ -151,6 +156,20 @@ export async function loadFinance(
   const accountantRead =
     withData.accountant || withData.terms ? await readFinanceAccountant(context.supabase, context.firm.id) : null;
   const accountant = accountantRead === "error" ? null : accountantRead;
+  // How the firm's client pays it, and whether its reminder of payment is on (0321).
+  const [paymentRead, remindersOn] = await Promise.all([
+    withData.terms ? readFirmPaymentInfo(context.supabase, context.firm.id) : Promise.resolve(null),
+    withData.bills
+      ? context.supabase
+          .from("firm_notice_kinds")
+          .select("enabled")
+          .eq("org_id", context.firm.id)
+          .eq("kind", "bill_reminder")
+          .maybeSingle()
+          .then(({ data, error }) => !error && (data as { enabled?: boolean } | null)?.enabled === true)
+      : Promise.resolve(false),
+  ]);
+  const paymentInfo = paymentRead === "error" ? null : paymentRead;
   // The firm's fee contract, which ONE reads the terms from (0160): the default first.
   const feeContract = withData.terms
     ? await context.supabase
@@ -217,6 +236,8 @@ export async function loadFinance(
     feeTerms,
     feeContract,
     accountant: withData.accountant || withData.terms ? accountant : null,
+    paymentInfo,
+    remindersOn,
     readLabel: momentLabel(new Date().toISOString(), context.profile.timezone),
   };
 }

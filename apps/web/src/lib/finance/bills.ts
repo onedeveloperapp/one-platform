@@ -51,6 +51,27 @@ export type FinanceBill = {
   source?: string | null;
   /** The fine and the monthly interest of the case's fee contract, on a fee receivable paid late (0159). */
   lateTerms?: { finePercent: number; interestPercent: number } | null;
+  /** Whom a bill to receive reminds and where its ladder stands (0321). */
+  reminder?: BillReminder;
+};
+
+/** A step of a bill's reminders (0321): sent to the client, skipped with why, or the firm told after its day. */
+export type BillReminderStep = {
+  step: "before" | "due" | "after";
+  status: "sent" | "skipped" | "told";
+  reason: string | null;
+  at: string;
+};
+
+export type BillReminder = {
+  /** The client chosen for the bill; none when it is its case's first claimant. */
+  personId: string | null;
+  personName: string | null;
+  /** A link of payment of this bill alone. */
+  payLink: string | null;
+  /** Why a person said the bill is not to be reminded; none while it is. */
+  offReason: string | null;
+  steps: BillReminderStep[];
 };
 
 /** What a bill's payments paid above it (0192): the fines, the interest, and what nobody split. */

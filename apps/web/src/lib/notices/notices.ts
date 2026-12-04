@@ -27,6 +27,7 @@ export const NOTICE_KINDS = [
   "hearing_outcome",
   "filing_waits",
   "filing_batch_waits",
+  "bill_reminder",
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 export const isNoticeKind = (value: unknown): value is NoticeKind =>
@@ -51,6 +52,7 @@ export const KIND_KEY: Record<NoticeKind, { label: string; when: string }> = {
   hearing_outcome: { label: "notice-kind-hearing-outcome", when: "notice-kind-hearing-outcome-when" },
   filing_waits: { label: "notice-kind-filing-waits", when: "notice-kind-filing-waits-when" },
   filing_batch_waits: { label: "notice-kind-filing-batch-waits", when: "notice-kind-filing-batch-waits-when" },
+  bill_reminder: { label: "notice-kind-bill-reminder", when: "notice-kind-bill-reminder-when" },
 };
 
 /** What each value of a kind's text is, as the firm's form names it beside its number. */
@@ -71,6 +73,9 @@ const PARAM_KEY: Record<string, string> = {
   next: "notice-param-next",
   court: "notice-param-court",
   outcome: "notice-param-outcome",
+  amount: "notice-param-amount",
+  due_day: "notice-param-due-day",
+  how_to_pay: "notice-param-how-to-pay",
 };
 export const paramKey = (param: string): string => PARAM_KEY[param] ?? "notice-param-other";
 

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { fetchAllPages } from "@/lib/fetch-all-pages";
-import type { BillStatus, FinanceBill } from "@/lib/finance/bills";
+import type { BillReminderStep, BillStatus, FinanceBill } from "@/lib/finance/bills";
 import {
   type AccountKind,
   type CategoryKind,
@@ -297,7 +297,7 @@ export async function readFinanceBills(supabase: SupabaseClient, firmId: string)
     supabase
       .from("finance_bills")
       .select(
-        "id, direction, status, counterparty, description, category_id, case_id, cents, paid_cents, due_on, competence_on, paid_on, typed_line, series_index, series_total, closed_reason, file_id, source, by_one, finance_categories(name), finance_bill_payments(id, paid_on, by_one, extra_cents, discount_cents, fine_cents, interest_cents, split_by, undone_at)",
+        "id, direction, status, counterparty, description, category_id, case_id, cents, paid_cents, due_on, competence_on, paid_on, typed_line, series_index, series_total, closed_reason, file_id, source, by_one, person_id, pay_link, remind_off_reason, finance_categories(name), finance_bill_payments(id, paid_on, by_one, extra_cents, discount_cents, fine_cents, interest_cents, split_by, undone_at), people!finance_bills_person_fkey(full_name), bill_reminders(step, status, reason, created_at)",
       )
       .eq("org_id", firmId)
       .order("due_on", { ascending: false })
@@ -356,6 +356,32 @@ export async function readFinanceBills(supabase: SupabaseClient, firmId: string)
         fileId: (row.file_id as string | null) ?? null,
         seriesByOne: row.source === "series" && row.by_one === true,
         source: (row.source as string | null) ?? null,
+        reminder: {
+          personId: (row.person_id as string | null) ?? null,
+          personName: (row.people as { full_name?: string } | null)?.full_name ?? null,
+          payLink: (row.pay_link as string | null) ?? null,
+          offReason: (row.remind_off_reason as string | null) ?? null,
+          steps: (
+            (row.bill_reminders ?? []) as {
+              step?: string;
+              status?: string;
+              reason?: string | null;
+              created_at?: string;
+            }[]
+          ).flatMap((step): BillReminderStep[] =>
+            (step.step === "before" || step.step === "due" || step.step === "after") &&
+            (step.status === "sent" || step.status === "skipped" || step.status === "told")
+              ? [
+                  {
+                    step: step.step,
+                    status: step.status,
+                    reason: step.reason ?? null,
+                    at: String(step.created_at ?? ""),
+                  },
+                ]
+              : [],
+          ),
+        },
       },
     ];
   });

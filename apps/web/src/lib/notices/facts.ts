@@ -1,6 +1,7 @@
 import "server-only";
 
 import { momentLabel } from "@/lib/ai/approvals";
+import { type FirmPaymentInfo, readFirmPaymentInfo } from "@/lib/finance/payment-info";
 import { isNoticeKind, type NoticeKind } from "@/lib/notices/notices";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -39,6 +40,8 @@ export type FirmNotices = {
   hearingDays: number[];
   updateDays: number;
   kinds: FirmNoticeKind[];
+  /** How the firm's client pays it (0321), which the reminder of payment writes; null when none, undefined unread. */
+  payment?: FirmPaymentInfo | null;
 };
 
 const count = (value: unknown): number =>
@@ -92,6 +95,10 @@ export async function firmNotices(supabase: SupabaseClient, firmId: string): Pro
       .sort((a, b) => b - a),
     updateDays: count(answer.update_days) || 15,
     kinds,
+    payment: await readFirmPaymentInfo(supabase, firmId).then(
+      (read) => (read === "error" ? undefined : read),
+      () => undefined,
+    ),
   };
 }
 

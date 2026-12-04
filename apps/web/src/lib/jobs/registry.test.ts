@@ -27,6 +27,7 @@ describe("the platform's sweeps (2026-11-04)", () => {
         "backup",
         "billing-cancellations",
         "billing-maintenance",
+        "bill-reminders",
         "billing-term-end",
         "case-advance",
         "case-documents",
@@ -119,6 +120,7 @@ describe("the platform's sweeps (2026-11-04)", () => {
       "backup",
       "newsletter",
       "radar-sources",
+      "bill-reminders",
     ]) {
       expect(clockOnly, key).toContain(key);
     }

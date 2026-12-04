@@ -104,6 +104,8 @@ describe("the menu by role", () => {
     expect(ids(visibleItems(leftMenuItems, viewer()))).toEqual([
       "inicio",
       "casos",
+      // The firm's tasks are anybody of the firm's (0320).
+      "tarefas",
       // The firm's people are anybody of the firm's to find (0133); the money is not in them.
       "pessoas",
       // What ONE did is the whole firm's to read (0120 to 0122); the money in it is who decides for the firm's.
@@ -118,6 +120,7 @@ describe("the menu by role", () => {
     expect(ids(visibleItems(leftMenuItems, viewer({ role: "owner", firmFunction: "socio" })))).toEqual([
       "inicio",
       "casos",
+      "tarefas",
       "pessoas",
       "controladoria",
       // The firm's numbers are who oversees the firm's (0136).

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
@@ -19,8 +20,10 @@ import {
 
 import CollapsibleCard from "@/components/product/collapsible-card";
 import DialogHeader from "@/components/product/dialog-header";
+import StateLine from "@/components/product/state-line";
 import StatusChip, { type StatusTone } from "@/components/product/status-chip";
 import UsageMeter from "@/components/product/usage-meter";
+import { pixKeyWords } from "@/lib/finance/payment-info";
 import { setNoticeKind, submitNoticeTemplate } from "@/lib/notices/actions";
 import type { FirmNoticeKind, FirmNotices } from "@/lib/notices/facts";
 import {
@@ -186,6 +189,25 @@ export default function NoticesCard({
                   {exampleOf(kind.body ?? kind.proposed, kind)}
                 </Typography>
               </Box>
+              {kind.kind === "bill_reminder" && notices.payment !== undefined ? (
+                // What the reminder of payment writes of how the client pays (0321), and where it is said.
+                <StateLine
+                  tone={notices.payment ? "info" : "attention"}
+                  action={
+                    <Button size="small" variant="text" component={Link} href="/financeiro/configuracao#pagamento">
+                      {notices.payment ? t("notices-payment-change") : t("notices-payment-add")}
+                    </Button>
+                  }
+                >
+                  {notices.payment
+                    ? t("notices-payment-way", {
+                        way: notices.payment.pixKey
+                          ? `Pix ${pixKeyWords(notices.payment.pixKind, notices.payment.pixKey) ?? ""}`
+                          : (notices.payment.link ?? ""),
+                      })
+                    : t("notices-payment-none")}
+                </StateLine>
+              ) : null}
               {waiting ? (
                 <Typography variant="body2" className="text-text-primary">
                   {t(waiting)}

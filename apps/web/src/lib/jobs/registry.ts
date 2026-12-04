@@ -26,6 +26,7 @@ import { filingAccessSweeps } from "@/lib/filing-ways/access-asks-work";
 import { filingLookupAskSweeps } from "@/lib/filing-ways/lookup-asks-work";
 import { financeSweeps } from "@/lib/finance/jobs";
 import { moneySweeps } from "@/lib/finance/money-work";
+import { billReminderSweeps } from "@/lib/finance/reminders-work";
 import { personalitySweeps } from "@/lib/firm/personality-work";
 import { weeklyDigestSweeps } from "@/lib/firm/weekly-digest-work";
 import { hearingBriefSweeps } from "@/lib/hearings/brief-work";
@@ -84,6 +85,8 @@ export const SWEEPS: readonly Sweep[] = [
   ...importSweeps,
   ...djenCaseSweeps,
   ...financeSweeps,
+  // The reminders of payment of the firm's bills to receive, in its name (0321).
+  ...billReminderSweeps,
   // The reminders of payment of the firm's bills to receive, in its name (0321).
   ...outcomeSweeps,
   ...amountSweeps,

@@ -25,8 +25,8 @@ const ROOT = path.resolve(__dirname, "../../../../..");
 // 0055 (what the client sent arrived, and the lawsuit was filed), one in 0095 (the interview asks to go on) and two
 // in 0173 (the day of a trip: a good trip, and how it went), the passenger's welcome in 0174, and two in 0188 (to who
 // goes to a hearing: its brief, and its result), one in 0248 (the client told what came of their hearing), and one in
-// 0269 (to the lawyers of a lawsuit whose package waits to be filed), and one in 0284 (to the lawyer of a batch of ONE's
-// browser that stopped for them).
+// 0269 (to the lawyers of a lawsuit whose package waits to be filed), one in 0284 (to the lawyer of a batch of ONE's
+// browser that stopped for them), and one in 0321 (the reminder of a bill, to the firm's client in its name).
 const MIGRATION = [
   "0038_client_notices.sql",
   "0047_test_chat.sql",
@@ -38,6 +38,7 @@ const MIGRATION = [
   "0248_hearing_outcome_notice.sql",
   "0269_filing_by_hand.sql",
   "0284_batch_stops_told.sql",
+  "0321_bill_reminders.sql",
 ]
   .map((file) => fs.readFileSync(path.join(ROOT, "packages/db/migrations", file), "utf8"))
   .join("\n");

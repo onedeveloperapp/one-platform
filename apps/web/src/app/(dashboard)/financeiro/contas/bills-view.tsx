@@ -4,11 +4,12 @@ import FinanceGate from "../finance-gate";
 import type { FinanceState } from "../load-finance";
 import { BillPanel, RenegotiatePanel, SettlePanel, SplitPanel } from "./bill-panels";
 import ImportPanel from "./import-panel";
+import ReminderPanel from "./reminder-panel";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 
-import { Alert, Box, Card, CardContent, Grid, Typography } from "@mui/material";
+import { Alert, Box, Button, Card, CardContent, Grid, Typography } from "@mui/material";
 
 import CardTitle from "@/components/product/card-title";
 import ConfirmActionDialog from "@/components/product/confirm-action-dialog";
@@ -48,6 +49,7 @@ import {
 import { configuresBooks, dayLabel, financeErrorKey, money, operatesBooks } from "@/lib/finance/books";
 import { openFinanceDocument } from "@/lib/finance/document-actions";
 import { type FinanceReceipt, receiptOfBill } from "@/lib/finance/receipts";
+import { reminderLine, skipReasonKey } from "@/lib/finance/reminders";
 
 /** How many bills the list draws at a time. */
 const BILLS_STEP = 100;
@@ -120,6 +122,8 @@ export default function BillsView({ state }: { state: FinanceState }) {
   const [note, setNote] = useState<string | null>(null);
   const [stopping, setStopping] = useState<FinanceSeries | null>(null);
   const [importing, setImporting] = useState(false);
+  const [reminding, setReminding] = useState<FinanceBill | null>(null);
+  const [reminded, setReminded] = useState<string | null>(null);
   const day = today();
   const bills = useMemo(() => (state.kind === "ready" ? (state.bills ?? []) : []), [state]);
   const shown = useMemo(() => {
@@ -149,6 +153,62 @@ export default function BillsView({ state }: { state: FinanceState }) {
     count: String(bills.filter((bill) => billInView(bill, key, day)).length),
     group: key === "pagas" || key === "fechadas" ? t("finance-views-other") : t("finance-bills-views-open"),
   }));
+
+  // Where the bill's reminders of payment stand (0321), when the firm's reminder is on: one line, its button beside it.
+  const reminderLineOf = (bill: FinanceBill) => {
+    const line = reminderLine(bill, day, state.remindersOn);
+    if (!line) return null;
+    const open = writes ? (
+      <Button size="small" variant="text" className="min-w-0 p-0" onClick={() => setReminding(bill)}>
+        {line.kind === "no_client" ? t("bill-reminder-choose-client") : t("bill-reminder-see")}
+      </Button>
+    ) : undefined;
+    switch (line.kind) {
+      case "off":
+        return (
+          <StateLine tone="info" action={open}>
+            {t("bill-reminder-line-off", { reason: line.reason })}
+          </StateLine>
+        );
+      case "no_client":
+        return (
+          <StateLine tone="attention" action={open}>
+            {t("bill-reminder-line-no-client")}
+          </StateLine>
+        );
+      case "stopped_by_payment":
+        return <StateLine tone="info">{t("bill-reminder-line-paid")}</StateLine>;
+      case "ended":
+        return (
+          <StateLine tone="info" action={open}>
+            {t("bill-reminder-line-ended", { day: dayLabel(line.at.slice(0, 10)) })}
+          </StateLine>
+        );
+      case "skipped":
+        return (
+          <StateLine tone="attention" action={open}>
+            {t("bill-reminder-line-skipped", { reason: t(skipReasonKey(line.reason)) })}
+          </StateLine>
+        );
+      case "sent":
+        return (
+          <StateLine tone="done" action={open}>
+            {line.next && line.nextDay
+              ? t(`bill-reminder-line-sent-next-${line.next}`, {
+                  day: dayLabel(line.at.slice(0, 10)),
+                  next: dayLabel(line.nextDay),
+                })
+              : t("bill-reminder-line-sent", { day: dayLabel(line.at.slice(0, 10)) })}
+          </StateLine>
+        );
+      default:
+        return (
+          <StateLine tone="waiting" action={open}>
+            {t("bill-reminder-line-first", { day: dayLabel(line.day) })}
+          </StateLine>
+        );
+    }
+  };
 
   const standingLine = (bill: FinanceBill) => {
     const standing = billStanding(bill, day);
@@ -538,6 +598,7 @@ export default function BillsView({ state }: { state: FinanceState }) {
                         .join(" · ")}
                     </Typography>
                     {standingLine(bill)}
+                    {reminderLineOf(bill)}
                     {bill.extraCents > 0 ? lateLine(bill) : null}
                     {bill.discountCents > 0 ? (
                       <Typography variant="body2" className="text-text-secondary">
@@ -584,6 +645,31 @@ export default function BillsView({ state }: { state: FinanceState }) {
         </CardContent>
       </Card>
 
+      {reminded ? (
+        <Alert
+          severity="success"
+          role="status"
+          className="neutral bg-background-paper/60!"
+          onClose={() => setReminded(null)}
+        >
+          {reminded}
+        </Alert>
+      ) : null}
+      {reminding ? (
+        <ReminderPanel
+          bill={reminding}
+          today={day}
+          writes={writes}
+          factor={state.factor}
+          money={money}
+          onClose={() => setReminding(null)}
+          onSaved={(said) => {
+            setReminding(null);
+            setReminded(said);
+            router.refresh();
+          }}
+        />
+      ) : null}
       {writing ? (
         <BillPanel
           direction={writing.kind === "new" ? writing.direction : writing.bill.direction}

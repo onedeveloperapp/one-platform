@@ -45,6 +45,8 @@ const notices = (copy: BellCopy): Record<keyof BellCopy, BellText> => ({
   aiDown: copy.aiDown("Anthropic", "6 de novembro de 2026, 10:12"),
   aiUp: copy.aiUp("Anthropic", "20 de novembro de 2026, 13:44"),
   supportAccess: copy.supportAccess("Ana", "pagamento duplicado", 30),
+  billRemindersEnded: copy.billRemindersEnded("Maria Exemplo", "R$ 850,00", "10/12/2026"),
+  taskMention: copy.taskMention("Ana Lima", "Conferir a partilha com o cliente"),
 });
 
 describe("bell copy", () => {

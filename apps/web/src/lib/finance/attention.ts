@@ -31,6 +31,12 @@ export type FinanceAttention = {
     receiveLateCents: number;
     receiveOld: number;
   };
+  /** The bills whose reminders of payment ended unpaid (0321), for who decides for the firm: the oldest few. */
+  remindersEnded?: {
+    count: number;
+    cents: number;
+    bills: { id: string; counterparty: string | null; cents: number; dueOn: string }[];
+  };
 };
 
 const NO_BILLS: FinanceAttention["bills"] = {
@@ -85,6 +91,22 @@ export function readFinanceAttention(raw: unknown): FinanceAttention | null {
           receiveOld: whole(bills.receive_old),
         }
       : NO_BILLS,
+    remindersEnded:
+      answer.reminders_ended === undefined || answer.reminders_ended === null
+        ? undefined
+        : {
+            count: whole(record(answer.reminders_ended).count),
+            cents: whole(record(answer.reminders_ended).cents),
+            bills: (Array.isArray(record(answer.reminders_ended).bills)
+              ? (record(answer.reminders_ended).bills as unknown[])
+              : []
+            ).flatMap((item) => {
+              const row = record(item);
+              const id = text(row.id);
+              const dueOn = text(row.due_on);
+              return id && dueOn ? [{ id, counterparty: text(row.counterparty), cents: whole(row.cents), dueOn }] : [];
+            }),
+          },
   };
 }
 
@@ -134,6 +156,30 @@ export function financeAttentionGroups(attention: FinanceAttention): {
     });
   }
   const one = financeAttentionItems(attention);
+  // The bills whose reminders ended unpaid (0321): each the decision of who decides for the firm, the oldest first.
+  for (const bill of attention.remindersEnded?.bills ?? []) {
+    one.push({
+      id: `finance:reminders-ended:${bill.id}`,
+      href: "/financeiro/contas?ver=cobrar",
+      tag: { key: "pending-tag-finance" },
+      label: {
+        key: bill.counterparty ? "pending-finance-reminders-ended" : "pending-finance-reminders-ended-plain",
+        values: { who: bill.counterparty ?? "", value: formatCents(bill.cents), day: shortDay(bill.dueOn) },
+      },
+      detail: { key: "pending-finance-reminders-ended-detail" },
+      count: 1,
+    });
+  }
+  const unlisted = (attention.remindersEnded?.count ?? 0) - (attention.remindersEnded?.bills.length ?? 0);
+  if (unlisted > 0) {
+    one.push({
+      id: "finance:reminders-ended:more",
+      href: "/financeiro/contas?ver=cobrar",
+      tag: { key: "pending-tag-finance" },
+      label: { key: "pending-finance-reminders-ended-more", values: { count: unlisted } },
+      count: unlisted,
+    });
+  }
   if (attention.bills.receiveLate > 0) {
     one.push({
       id: "finance:bills:charge",
