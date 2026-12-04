@@ -2056,6 +2056,7 @@
     "inbox-event-routed-ask-area": "O ONE perguntou o que a pessoa precisa em {area}",
     "inbox-event-routed-decline": "O ONE recusou com cuidado: o escritório não atende {area}",
     "inbox-event-routed-closed": "O ONE ainda não responde a contatos novos: falta dizer no setup as áreas do escritório",
+    "inbox-event-routed-vacancy-ask": "O ONE perguntou qual das vagas abertas interessa",
     "inbox-event-set-aside": "O ONE deixou a conversa para a equipe, sem urgência: {reason}",
     "inbox-event-taken-over": "{name} assumiu a conversa",
     "inbox-event-taken-over-phone": "Alguém respondeu pelo celular do escritório e assumiu a conversa",
