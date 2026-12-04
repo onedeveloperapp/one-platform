@@ -1,5 +1,6 @@
 import { maskIdentifiers } from "@/lib/cases/drafts";
 import type { TurnContext } from "@/lib/conversations/agent";
+import { openingText } from "@/lib/conversations/attendant";
 import {
   isQualificationProblem,
   type NoticeStanding,
@@ -323,8 +324,8 @@ export const optionsText = (options: readonly IntakeOption[]): string =>
  * The first word of an intake, before its first question: who speaks, for what, how long. Who ONE already greeted
  * (0257) is not told again who speaks.
  */
-export const intakeOpening = (firm: string, greeted = false): string =>
-  `${greeted ? "" : `Oi, aqui é o assistente virtual ${firm.trim() ? `do escritório ${firm.trim()}` : "do escritório"}. `}Vou te ajudar a ver se o escritório pode cuidar do seu caso. São poucas perguntas, uns 2 minutos.`;
+export const intakeOpening = (firm: string, greeted = false, attendant: string | null = null): string =>
+  `${greeted ? "" : `${openingText(firm, attendant)} `}Vou te ajudar a ver se o escritório pode cuidar do seu caso. São poucas perguntas, uns 2 minutos.`;
 
 /** A word of care for each problem, said once, when it is first told. */
 const CARE: Record<string, string> = {
@@ -388,9 +389,15 @@ export function intakeQuestion(input: {
   after: IntakeFacts;
   /** ONE already greeted the person (0257). */
   greeted?: boolean;
+  /** The attendant's name, when the firm gave one (0340). */
+  attendant?: string | null;
 }): string {
   const lead = intakeLead(input.before, input.after);
-  return [input.first ? intakeOpening(input.firm, input.greeted) : null, lead, questionText(input.ask, input.after)]
+  return [
+    input.first ? intakeOpening(input.firm, input.greeted, input.attendant ?? null) : null,
+    lead,
+    questionText(input.ask, input.after),
+  ]
     .filter(Boolean)
     .join(" ")
     .replace(/ \n/g, "\n");

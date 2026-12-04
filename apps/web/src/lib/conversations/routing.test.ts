@@ -11,6 +11,8 @@ import {
   type OpenVacancy,
   ownAreaKey,
   personReason,
+  referralReason,
+  referralText,
   routeInput,
   routeOf,
   type RouteReading,
@@ -82,6 +84,8 @@ describe("routeOf", () => {
     expect(routeOf(read({ area: "passageiro" }), without, FRESH, LAW)).toEqual({
       way: "decline",
       areaName: "Direito do Passageiro",
+      areaKey: "passageiro",
+      city: null,
     });
   });
 
@@ -115,6 +119,13 @@ describe("routeOf", () => {
     expect(routeOf(read({ area: "trabalhista" }), firm(), FRESH, LAW)).toEqual({
       way: "decline",
       areaName: "Trabalhista",
+      areaKey: "trabalhista",
+      city: null,
+    });
+    // The city the person said goes with the way: it tells the firm's colleagues of the area apart (0340).
+    expect(routeOf(read({ area: "trabalhista", city: "Anápolis" }), firm(), FRESH, LAW)).toMatchObject({
+      way: "decline",
+      city: "Anápolis",
     });
     expect(routeOf(read({ area: "trabalhista" }), firm({ declared: false }), FRESH, LAW)).toMatchObject({
       way: "ask",
@@ -156,14 +167,29 @@ describe("the readings", () => {
   it("reads the task's answer, the area only for an area, and never a mark as the summary", () => {
     expect(
       routeReadingOf({ assunto: "area", area: " Familia ", resumo: "quer  se divorciar", certeza: "alta" }),
-    ).toEqual({ subject: "area", area: "familia", vacancy: null, summary: "quer se divorciar", sure: true });
+    ).toEqual({
+      subject: "area",
+      area: "familia",
+      vacancy: null,
+      summary: "quer se divorciar",
+      sure: true,
+      city: null,
+    });
     expect(routeReadingOf({ assunto: "processo", area: "familia", resumo: "[nome 1]", certeza: "baixa" })).toEqual({
       subject: "processo",
       area: null,
       vacancy: null,
       summary: null,
       sure: false,
+      city: null,
     });
+    // The city the person said, only of an area, never a mark of a masked identifier nor digits (0340).
+    expect(routeReadingOf({ assunto: "area", area: "familia", cidade: " Goiânia ", certeza: "alta" })?.city).toBe(
+      "Goiânia",
+    );
+    expect(routeReadingOf({ assunto: "area", area: "familia", cidade: "[nome 1]", certeza: "alta" })?.city).toBeNull();
+    expect(routeReadingOf({ assunto: "area", area: "familia", cidade: "74000-000", certeza: "alta" })?.city).toBeNull();
+    expect(routeReadingOf({ assunto: "processo", cidade: "Goiânia", certeza: "alta" })?.city).toBeNull();
     expect(routeReadingOf({ assunto: "outro" })).toBeNull();
     expect(routeReadingOf(null)).toBeNull();
   });
@@ -191,9 +217,15 @@ describe("the readings", () => {
       greeted: true,
       asked: "familia",
       vacancy: null,
+      presented: true,
     });
-    expect(routeStateOf(null)).toEqual({ greeted: false, asked: null, vacancy: null });
-    expect(routeStateOf({ asked: "vaga", vacancy: "v1" })).toEqual({ greeted: false, asked: "vaga", vacancy: "v1" });
+    expect(routeStateOf(null)).toEqual({ greeted: false, asked: null, vacancy: null, presented: false });
+    expect(routeStateOf({ asked: "vaga", vacancy: "v1", presented: true })).toEqual({
+      greeted: false,
+      asked: "vaga",
+      vacancy: "v1",
+      presented: true,
+    });
   });
 
   it("hands the model the areas ONE knows and the firm's own, and the messages masked", () => {
@@ -220,6 +252,25 @@ describe("what ONE writes", () => {
     expect(notAttendedText("Trabalhista")).not.toMatch(/outro escritório|indic/i);
   });
 
+  it("says the attendant's name when the firm gave one, always as the firm's virtual assistant (0340)", () => {
+    expect(greetingText("Souza", ["Família"], "Clara")).toBe(
+      "Oi, aqui é Clara, assistente virtual do escritório Souza. O escritório cuida de Família. Me conta em poucas palavras como posso ajudar.",
+    );
+    expect(greetingText("Souza", [], "  ")).toBe(
+      "Oi, aqui é o assistente virtual do escritório Souza. Me conta em poucas palavras como posso ajudar.",
+    );
+  });
+
+  it("passes only the colleague's contact, and tells the team whose (0340)", () => {
+    const colleague = { name: "Renata Lins", oab: "OAB/GO 99.101", city: "Goiânia", contact: "(62) 90000-0190" };
+    expect(referralText("Família", colleague)).toBe(
+      "Obrigado por escrever. O escritório não atende casos de Família, mas indica quem atende: Renata Lins, OAB/GO 99.101, em Goiânia. O contato é (62) 90000-0190.",
+    );
+    expect(referralReason("Família", "Renata Lins")).toBe(
+      "Área que o escritório não atende (Família): o ONE passou o contato de Renata Lins, colega que atende a área.",
+    );
+  });
+
   it("tells the team the way, the area and what the person needs", () => {
     expect(personReason({ way: "person", topic: "area", area: FAMILY, summary: "quer se divorciar" })).toBe(
       "Contato novo de Família e sucessões. O que a pessoa precisa: quer se divorciar",
@@ -232,7 +283,10 @@ describe("what ONE writes", () => {
       greetingText("Souza", ["Família"]),
       notAttendedText("Trabalhista"),
       personReason({ way: "aside" }),
-      personReason({ way: "decline", areaName: "Trabalhista" }),
+      personReason({ way: "decline", areaName: "Trabalhista", areaKey: "trabalhista", city: null }),
+      greetingText("Souza", ["Família"], "Clara"),
+      referralText("Família", { name: "Renata Lins", oab: "OAB/GO 99.101", city: "Goiânia", contact: "x@y.br" }),
+      referralReason("Família", "Renata Lins"),
     ].join(" ");
     expect(words).not.toMatch(/[—–!]/);
   });
@@ -261,6 +315,10 @@ describe("the thread's words of a new contact's way", () => {
     });
     expect(eventWords(event("routed", "decline", "Trabalhista")).values).toEqual({ area: "Trabalhista" });
     expect(eventWords(event("routed", "closed", null)).key).toBe("inbox-event-routed-closed");
+    expect(eventWords(event("routed", "referred", "Família"))).toEqual({
+      key: "inbox-event-routed-referred",
+      values: { area: "Família" },
+    });
     expect(eventWords(event("set_aside", null, "Propaganda")).values).toEqual({ reason: "Propaganda" });
     // A person called and a conversation set aside are told by their own events.
     expect(TOLD_WAYS).not.toContain("person");
@@ -308,7 +366,7 @@ describe("who wants an open vacancy (0334)", () => {
   it("reads the vacancy's key, and never keeps a candidate's words as a summary", () => {
     expect(
       routeReadingOf({ assunto: "vaga", area: "x", vaga: " VAGA-0A1B2C3D ", resumo: "sou advogada", certeza: "alta" }),
-    ).toEqual({ subject: "vaga", area: null, vacancy: "vaga-0a1b2c3d", summary: null, sure: true });
+    ).toEqual({ subject: "vaga", area: null, vacancy: "vaga-0a1b2c3d", summary: null, sure: true, city: null });
     expect(
       routeReadingOf({ assunto: "area", area: "familia", vaga: "vaga-0a1b2c3d", resumo: "", certeza: "alta" }),
     ).toMatchObject({ vacancy: null });

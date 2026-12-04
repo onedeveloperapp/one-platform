@@ -209,6 +209,8 @@ export type TurnContext = {
   } | null;
   cases: { seq: number; status: string; linkSent: boolean; clientFinished: boolean }[];
   messages: TurnMessage[];
+  /** The name the firm gave its attendant (0340), read with the turn; none, ONE speaks as the firm's assistant. */
+  attendant?: string | null;
 };
 
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);

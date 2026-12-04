@@ -346,9 +346,10 @@ export type ThreadEvent = {
 
 /**
  * The ways of a new contact the thread tells: a person called or a conversation set aside tell themselves, and so
- * does a vacancy's selection, by the conversation set aside with its reason (0334); the question of which, here.
+ * does a vacancy's selection, by the conversation set aside with its reason (0334); the question of which, here, and
+ * the referral to a colleague (0340), whose name the conversation set aside says.
  */
-export const TOLD_WAYS = ["greet", "ask", "decline", "closed", "vacancy_ask"] as const;
+export const TOLD_WAYS = ["greet", "ask", "decline", "closed", "vacancy_ask", "referred"] as const;
 
 /**
  * The words of each event of a conversation, with what they name; `paperKey` is the name of a paper ONE
@@ -414,9 +415,11 @@ export function eventWords(event: ThreadEvent): {
             ? { key: "inbox-event-routed-closed", values: {} }
             : event.way === "vacancy_ask"
               ? { key: "inbox-event-routed-vacancy-ask", values: {} }
-              : event.reason
-                ? { key: "inbox-event-routed-ask-area", values: { area: event.reason } }
-                : { key: "inbox-event-routed-ask", values: {} };
+              : event.way === "referred"
+                ? { key: "inbox-event-routed-referred", values: { area: event.reason ?? "" } }
+                : event.reason
+                  ? { key: "inbox-event-routed-ask-area", values: { area: event.reason } }
+                  : { key: "inbox-event-routed-ask", values: {} };
     case "set_aside":
       return { key: "inbox-event-set-aside", values: { reason: event.reason ?? "" } };
     case "came_from_ad":

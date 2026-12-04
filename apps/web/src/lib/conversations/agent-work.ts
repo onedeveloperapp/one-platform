@@ -72,6 +72,7 @@ import {
   type TurnFile,
   turnFilesOf,
 } from "@/lib/conversations/agent";
+import { assistantWho, presented } from "@/lib/conversations/attendant";
 import {
   CEP_NOT_FOUND,
   CEP_QUESTION,
@@ -167,6 +168,9 @@ import {
   type OpenVacancy,
   PASSENGER_MODULE,
   personReason,
+  referralReason,
+  referralText,
+  type ReferredColleague,
   type Route,
   ROUTE_TASK,
   routeInput,
@@ -188,9 +192,11 @@ import { createServiceClient } from "@flyee/auth/service";
 import { BRAND } from "@flyee/content";
 import { normalizeImage } from "@flyee/documents/normalize";
 import type { FileStore } from "@flyee/documents/types";
-import { viaCep } from "@flyee/fields";
+import { formatPhoneBr, viaCep } from "@flyee/fields";
 import { optionOfReply, triageVerdict } from "@flyee/rules/area-triage";
+import { formatOab, type OabState } from "@flyee/rules/oab";
 import { qualify } from "@flyee/rules/qualification";
+import { chooseColleague } from "@flyee/rules/referral";
 import { checkMessage } from "@flyee/whatsapp/rules";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -1377,6 +1383,7 @@ async function takeVacancy(
   context: TurnContext,
   report: TurnReport,
   vacancy: OpenVacancy,
+  state: RouteState,
 ): Promise<void> {
   const { data: row } = await service
     .from("wa_conversations")
@@ -1394,7 +1401,7 @@ async function takeVacancy(
   await rpc(service, "record_conversation_route", {
     target_conversation: held.conversationId,
     target_claim: held.claim,
-    target_route: inSelection ? { vacancy: vacancy.id } : {},
+    target_route: inSelection ? { vacancy: vacancy.id, presented: true } : {},
     target_way: "vacancy",
     target_area: vacancy.title,
   }).catch(() => null);
@@ -1402,8 +1409,9 @@ async function takeVacancy(
     const body = await wordsOf(service, context.orgId, "vacancy_received", vacancyReceivedText(vacancy.title), {
       vaga: vacancy.title,
       escritorio: context.firm,
+      atendente: assistantWho(context.firm, context.attendant),
     });
-    await say(service, held, body);
+    await say(service, held, state.presented ? body : presented(body, context.firm, context.attendant));
     report.answered += 1;
   }
   await rpc(service, "one_set_aside", {
@@ -1441,6 +1449,80 @@ async function attachKeptResume(service: SupabaseClient, orgId: string, conversa
   }
 }
 
+/** The name the firm gave its attendant (0340), or none; a read that fails is none, and ONE speaks as before. */
+async function attendantNameOf(service: SupabaseClient, orgId: string): Promise<string | null> {
+  const { data, error } = await service.from("firm_attendants").select("name").eq("org_id", orgId).maybeSingle();
+  if (error || !data) return null;
+  const name = (data as { name: string | null }).name;
+  return typeof name === "string" && name.trim() ? name.trim() : null;
+}
+
+type ColleagueRow = {
+  id: string;
+  name: string;
+  oab_uf: string;
+  oab_number: string;
+  city: string;
+  phone: string | null;
+  email: string | null;
+};
+
+type Referral = { colleagueId: string; chosenBy: "city" | "state" | "first"; said: ReferredColleague };
+
+/**
+ * The colleague ONE refers for an area the firm does not attend (0340), by `@flyee/rules/referral`: the one of the city
+ * the person said, else of the state of their number, else the first of the firm's list. None when the firm
+ * registered none for the area, or the colleagues could not be read.
+ */
+async function referralOf(
+  service: SupabaseClient,
+  orgId: string,
+  conversationId: string,
+  areaKey: string,
+  city: string | null,
+): Promise<Referral | null> {
+  const { data: areas, error } = await service
+    .from("firm_colleague_areas")
+    .select("colleague_id")
+    .eq("org_id", orgId)
+    .eq("law_area", areaKey);
+  if (error) return null;
+  const ids = ((areas ?? []) as { colleague_id: string }[]).map((row) => row.colleague_id);
+  if (ids.length === 0) return null;
+  const { data: rows, error: readError } = await service
+    .from("firm_colleagues")
+    .select("id, name, oab_uf, oab_number, city, phone, email")
+    .eq("org_id", orgId)
+    .is("removed_at", null)
+    .in("id", ids)
+    .order("position")
+    .order("created_at");
+  if (readError) return null;
+  const { data: conversation } = await service
+    .from("wa_conversations")
+    .select("contact_wa_id")
+    .eq("id", conversationId)
+    .maybeSingle();
+  const choice = chooseColleague(
+    ((rows ?? []) as ColleagueRow[]).map((row) => ({ id: row.id, city: row.city, state: row.oab_uf, row })),
+    { city, whatsapp: typeof conversation?.contact_wa_id === "string" ? conversation.contact_wa_id : null },
+  );
+  if (!choice) return null;
+  const { row } = choice.colleague;
+  const contact = row.phone ? formatPhoneBr(row.phone) : (row.email ?? "");
+  if (!contact) return null;
+  return {
+    colleagueId: row.id,
+    chosenBy: choice.chosenBy,
+    said: {
+      name: row.name,
+      oab: formatOab({ uf: row.oab_uf as OabState, number: row.oab_number }),
+      city: row.city,
+      contact,
+    },
+  };
+}
+
 /** ONE takes the way a new contact's subject chose (0257): it says the firm's words, calls a person, or sets aside. */
 async function takeRoute(
   service: SupabaseClient,
@@ -1449,7 +1531,12 @@ async function takeRoute(
   report: TurnReport,
   firm: Attendance,
   route: Exclude<Route, { way: "passenger" | "area" }>,
+  state: RouteState,
 ): Promise<boolean> {
+  const who = assistantWho(context.firm, context.attendant);
+  // ONE's first message to somebody new says who speaks (0340): its greeting already did.
+  const tellFirst = (body: string) =>
+    say(service, held, state.presented ? body : presented(body, context.firm, context.attendant));
   const keep = (state: Partial<RouteState>, area: string | null = null) =>
     rpc(service, "record_conversation_route", {
       target_conversation: held.conversationId,
@@ -1475,10 +1562,13 @@ async function takeRoute(
     }
     case "greet": {
       const names = firm.areas.map((area) => area.name);
-      const body = await wordsOf(service, context.orgId, "greeting", greetingText(context.firm, names), {
-        escritorio: context.firm,
-        areas: listOf(names),
-      });
+      const body = await wordsOf(
+        service,
+        context.orgId,
+        "greeting",
+        greetingText(context.firm, names, context.attendant ?? null),
+        { escritorio: context.firm, areas: listOf(names), atendente: who },
+      );
       await keep({ greeted: true });
       await say(service, held, body);
       report.answered += 1;
@@ -1487,29 +1577,71 @@ async function takeRoute(
     case "ask": {
       const body = await wordsOf(service, context.orgId, "ask_summary", askSummaryText(), {
         area: route.area?.name ?? "",
+        atendente: who,
       });
-      await keep({ asked: route.key }, route.area?.name ?? null);
-      await say(service, held, body);
+      await keep({ asked: route.key, presented: true }, route.area?.name ?? null);
+      await tellFirst(body);
       report.answered += 1;
       return true;
     }
     case "person": {
-      await keep({}, route.area?.name ?? null);
-      await say(service, held, await wordsOf(service, context.orgId, "called_person", calledMessage)).catch(
-        () => undefined,
-      );
+      await keep({ presented: true }, route.area?.name ?? null);
+      await tellFirst(await wordsOf(service, context.orgId, "called_person", calledMessage)).catch(() => undefined);
       await callPerson(service, held, personReason(route));
       report.called += 1;
       return true;
     }
     case "decline": {
-      // Never pointing to another firm (decision 3); the conversation stays with the team, with no urgency.
+      // A colleague the firm registered for the area (0340, M7's item D): ONE passes only their contact, records the
+      // referral, and the conversation stays with the team, with no urgency.
+      const referral = await referralOf(service, context.orgId, held.conversationId, route.areaKey, route.city).catch(
+        () => null,
+      );
+      const recorded = referral
+        ? await rpc(service, "record_colleague_referral", {
+            target_conversation: held.conversationId,
+            target_claim: held.claim,
+            target_colleague: referral.colleagueId,
+            target_area: route.areaKey,
+            target_chosen_by: referral.chosenBy,
+          }).catch(() => null)
+        : null;
+      if (referral && recorded?.ok === true) {
+        const body = await wordsOf(
+          service,
+          context.orgId,
+          "colleague_referral",
+          referralText(route.areaName, referral.said),
+          {
+            area: route.areaName,
+            colega: referral.said.name,
+            oab: referral.said.oab,
+            cidade: referral.said.city,
+            contato: referral.said.contact,
+            escritorio: context.firm,
+            atendente: who,
+          },
+        );
+        await rpc(service, "record_conversation_route", {
+          target_conversation: held.conversationId,
+          target_claim: held.claim,
+          target_route: { presented: true },
+          target_way: "referred",
+          target_area: route.areaName,
+        }).catch(() => null);
+        await tellFirst(body);
+        report.answered += 1;
+        await setAside(referralReason(route.areaName, referral.said.name));
+        return true;
+      }
+      // With no colleague, never pointing to another firm (decision 3); the conversation stays with the team.
       const body = await wordsOf(service, context.orgId, "not_attended", notAttendedText(route.areaName), {
         area: route.areaName,
         escritorio: context.firm,
+        atendente: who,
       });
-      await keep({}, route.areaName);
-      await say(service, held, body);
+      await keep({ presented: true }, route.areaName);
+      await tellFirst(body);
       report.answered += 1;
       await setAside(personReason(route));
       return true;
@@ -1520,7 +1652,7 @@ async function takeRoute(
       return true;
     }
     case "vacancy": {
-      await takeVacancy(service, held, context, report, route.vacancy);
+      await takeVacancy(service, held, context, report, route.vacancy, state);
       return true;
     }
     case "vacancy_ask": {
@@ -1528,9 +1660,10 @@ async function takeRoute(
       const body = await wordsOf(service, context.orgId, "vacancy_which", vacancyWhichText(titles), {
         vagas: listOf(titles),
         escritorio: context.firm,
+        atendente: who,
       });
-      await keep({ asked: "vaga" });
-      await say(service, held, body);
+      await keep({ asked: "vaga", presented: true });
+      await tellFirst(body);
       report.answered += 1;
       return true;
     }
@@ -1684,7 +1817,7 @@ async function takeAreaIntake(
     return offer();
   };
 
-  if (fresh) return goOn(greeted ? null : areaOpening(context.firm));
+  if (fresh) return goOn(greeted ? null : areaOpening(context.firm, context.attendant ?? null));
 
   switch (state.etapa) {
     case "perguntas": {
@@ -1839,7 +1972,7 @@ async function takeNewContact(
   // The firm could not be read: the intake goes on as it did before the routing.
   if (!firm || !row) return takeIntake(service, held, context, report, null, false);
   const state = routeStateOf(row.route);
-  if (!firm.attends) return takeRoute(service, held, context, report, firm, { way: "closed" });
+  if (!firm.attends) return takeRoute(service, held, context, report, firm, { way: "closed" }, state);
 
   // The triage of an area of the firm under way (0274): the client's reply answers it, unless they changed subject.
   const inArea = await takeAreaIntake(service, held, context, report, firm, null, state.greeted);
@@ -1861,14 +1994,17 @@ async function takeNewContact(
       const took = await takeAreaIntake(service, held, context, report, firm, route.area, state.greeted);
       if (took === true) return true;
       // The script could not be read: as an area with none, ONE asks once and a person continues.
-      return takeRoute(service, held, context, report, firm, {
-        way: "person",
-        topic: "area",
-        area: route.area,
-        summary: reading?.summary ?? null,
-      });
+      return takeRoute(
+        service,
+        held,
+        context,
+        report,
+        firm,
+        { way: "person", topic: "area", area: route.area, summary: reading?.summary ?? null },
+        state,
+      );
     }
-    return takeRoute(service, held, context, report, firm, route);
+    return takeRoute(service, held, context, report, firm, route, state);
   };
 
   if (firm.modules.includes(PASSENGER_MODULE)) {
@@ -1990,8 +2126,16 @@ async function takeIntake(
   if (missing.length > 0) {
     if (facts.etapa) await keep({}, ["etapa"]);
     return answering(
-      intakeQuestion({ ask: missing[0], first: !started, firm: context.firm, before: known, after: facts, greeted }),
-      started ? null : intakeOpening(context.firm, greeted),
+      intakeQuestion({
+        ask: missing[0],
+        first: !started,
+        firm: context.firm,
+        before: known,
+        after: facts,
+        greeted,
+        attendant: context.attendant ?? null,
+      }),
+      started ? null : intakeOpening(context.firm, greeted, context.attendant ?? null),
     );
   }
   if (!(await keep({ etapa: "resumo" }))) return false;
@@ -2212,6 +2356,8 @@ async function takeTurn(service: SupabaseClient, held: Held, report: TurnReport)
     }),
   );
   if (!context) return;
+  // The name the firm gave its attendant (0340): every first word of ONE's says who speaks by it.
+  context.attendant = await attendantNameOf(service, context.orgId).catch(() => null);
 
   // Who went to a hearing for the firm reports its result here (0187): a member by the WhatsApp of their profile, or an
   // attendee from outside by the one on the hearing. Anybody else is answered as usual.

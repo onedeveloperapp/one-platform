@@ -1,4 +1,5 @@
 import { firstNameOf } from "@/lib/cases/cases";
+import { openingText } from "@/lib/conversations/attendant";
 
 /**
  * Where the triage of a client of a firm's own area stands on the WhatsApp (migration 0274, phase 4 of the plan "o
@@ -77,11 +78,8 @@ export const NAME_QUESTION = "Para seguir, qual é o seu nome completo?";
 
 export const NOT_UNDERSTOOD = "Não entendi a resposta. Responda com o número de uma das opções.";
 
-/** ONE's word before the first question, when it did not greet the person before. */
-export const areaOpening = (firm: string): string =>
-  firm.trim()
-    ? `Oi, aqui é o assistente virtual do escritório ${firm.trim()}.`
-    : "Oi, aqui é o assistente virtual do escritório.";
+/** ONE's word before the first question, when it did not greet the person before (by the attendant's name, 0340). */
+export const areaOpening = (firm: string, attendant: string | null = null): string => openingText(firm, attendant);
 
 /** The case opened: where the client sends the documents of the kind of case. */
 export function areaOpenedText(input: { name: string; firm: string; link: string }): string {

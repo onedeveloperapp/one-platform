@@ -1,5 +1,6 @@
 import { maskIdentifiers } from "@/lib/cases/drafts";
 import type { TurnContext } from "@/lib/conversations/agent";
+import { openingText } from "@/lib/conversations/attendant";
 
 /**
  * The way a new contact on the firm's WhatsApp goes (migration 0257, the first phase of the plan "o escritório
@@ -10,8 +11,9 @@ import type { TurnContext } from "@/lib/conversations/agent";
  *
  *   - A problem with a flight, where the firm uses the passenger module: the passenger's intake, as before.
  *   - An area the firm works in: ONE asks once what the person needs, and a person of the firm continues with it.
- *   - An area ONE knows that the firm said it does not work in: a kind refusal, never pointing to another firm
- *     (decision 3), and the conversation stays with the team, with no urgency.
+ *   - An area ONE knows that the firm said it does not work in: with a colleague the firm registered for it (0340, M7's
+ *     item D), ONE passes only the colleague's contact and records the referral; with none, a kind refusal pointing
+ *     nowhere. Either way the conversation stays with the team, with no urgency.
  *   - A lawsuit that already runs: as an area, ONE asks once and a person continues.
  *   - Only a greeting: ONE says who it is and the firm's areas, and asks the subject, once.
  *   - Nothing of a client (advertising, a supplier, a wrong number): no answer, and the team sees it with no urgency.
@@ -65,13 +67,17 @@ export function attendanceOf(raw: unknown): Attendance | null {
 
 export type RouteSubject = "area" | "processo" | "vaga" | "cumprimento" | "nao_juridico";
 
-/** What the task read; `vacancy` is the key of the open vacancy the person named (0334). */
+/**
+ * What the task read; `vacancy` is the key of the open vacancy the person named (0334), `city` the city they said
+ * of their problem (0340), which tells the firm's colleagues of an area apart.
+ */
 export type RouteReading = {
   subject: RouteSubject;
   area: string | null;
   vacancy: string | null;
   summary: string | null;
   sure: boolean;
+  city?: string | null;
 };
 
 const SUBJECTS: readonly RouteSubject[] = ["area", "processo", "vaga", "cumprimento", "nao_juridico"];
@@ -89,18 +95,31 @@ export function routeReadingOf(raw: unknown): RouteReading | null {
     // A mark of a masked identifier is the masking's, never the person's words; a candidate's words are never kept.
     summary: subject !== "vaga" && summary && !/^\[[a-z]+ \d+\]$/i.test(summary) ? summary : null,
     sure: row.certeza === "alta",
+    city: subject === "area" ? cityOf(row.cidade) : null,
   };
 }
 
+/** A city as the person said it: letters, spaces and the marks of a name, never a masked identifier. */
+function cityOf(raw: unknown): string | null {
+  const said = text(raw).replace(/\s+/g, " ").slice(0, 80);
+  return said && !/\d/.test(said) && !/^\[[a-z]+ \d+\]$/i.test(said) ? said : null;
+}
+
 /**
- * Where the routing of a conversation stands: whether ONE greeted, what it asked a summary for, and the vacancy whose
- * selection the person went to (0334), for the résumé they send next.
+ * Where the routing of a conversation stands: whether ONE greeted, whether it said who speaks (0340: its first message
+ * to a new contact presents the assistant), what it asked a summary for, and the vacancy whose selection the person
+ * went to (0334), for the résumé they send next.
  */
-export type RouteState = { greeted: boolean; asked: string | null; vacancy?: string | null };
+export type RouteState = { greeted: boolean; asked: string | null; vacancy?: string | null; presented?: boolean };
 
 export function routeStateOf(raw: unknown): RouteState {
   const row = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-  return { greeted: row.greeted === true, asked: text(row.asked) || null, vacancy: text(row.vacancy) || null };
+  return {
+    greeted: row.greeted === true,
+    asked: text(row.asked) || null,
+    vacancy: text(row.vacancy) || null,
+    presented: row.presented === true || row.greeted === true,
+  };
 }
 
 /** An open vacancy of the firm (0324), as the routing hands it to the model: its key and title, nothing more. */
@@ -154,7 +173,8 @@ export type Route =
   /** One question for what the person needs, before a person continues. */
   | { way: "ask"; topic: "area" | "processo" | "outra"; area: FirmArea | null; key: string }
   | { way: "person"; topic: PersonTopic; area: FirmArea | null; summary: string | null }
-  | { way: "decline"; areaName: string }
+  /** An area ONE knows that the firm does not attend: a colleague's contact, when the firm registered one (0340). */
+  | { way: "decline"; areaName: string; areaKey: string; city: string | null }
   | { way: "aside" }
   /** Somebody who wants an open vacancy goes to its selection, never to the funnel of clients (0334). */
   | { way: "vacancy"; vacancy: OpenVacancy }
@@ -202,7 +222,8 @@ export function routeOf(
   if (area) return askOrPerson("area", area, key);
   const known = lawAreas.find((candidate) => candidate.key === key);
   // An area ONE knows that the firm, having said its areas, does not work in; before it said them, a person decides.
-  if (known && firm.declared) return { way: "decline", areaName: known.name };
+  if (known && firm.declared)
+    return { way: "decline", areaName: known.name, areaKey: known.key, city: reading.city ?? null };
   return askOrPerson("outra", null, key);
 }
 
@@ -215,11 +236,10 @@ export function listOf(names: readonly string[]): string {
   return `${clean.slice(0, -1).join(", ")} e ${clean[clean.length - 1]}`;
 }
 
-/** ONE's greeting, with the firm's areas, before it asks the subject. */
-export function greetingText(firm: string, areas: readonly string[]): string {
-  const who = firm.trim() ? `do escritório ${firm.trim()}` : "do escritório";
+/** ONE's greeting, with the firm's areas, before it asks the subject; by the attendant's name, when the firm gave one. */
+export function greetingText(firm: string, areas: readonly string[], attendant: string | null = null): string {
   const cares = areas.length > 0 ? ` O escritório cuida de ${listOf(areas)}.` : "";
-  return `Oi, aqui é o assistente virtual ${who}.${cares} Me conta em poucas palavras como posso ajudar.`;
+  return `${openingText(firm, attendant)}${cares} Me conta em poucas palavras como posso ajudar.`;
 }
 
 /** The one question for what the person needs, before a person of the firm continues. */
@@ -230,6 +250,19 @@ export function askSummaryText(): string {
 /** The kind refusal of an area the firm does not work in: never pointing to another firm. */
 export function notAttendedText(areaName: string): string {
   return `Obrigado por escrever. O escritório não atende casos de ${areaName}, por isso não vamos poder ajudar com este assunto. Se tiver outra questão, é só escrever aqui.`;
+}
+
+/** A colleague of an area the firm does not attend, as ONE names them to the person (0340). */
+export type ReferredColleague = { name: string; oab: string; city: string; contact: string };
+
+/** ONE passes only the colleague's contact: nothing of the conversation goes to the colleague. */
+export function referralText(areaName: string, colleague: ReferredColleague): string {
+  return `Obrigado por escrever. O escritório não atende casos de ${areaName}, mas indica quem atende: ${colleague.name}, ${colleague.oab}, em ${colleague.city}. O contato é ${colleague.contact}.`;
+}
+
+/** What the team reads on a conversation ONE referred to a colleague, left to it with no urgency. */
+export function referralReason(areaName: string, colleagueName: string): string {
+  return `Área que o escritório não atende (${areaName}): o ONE passou o contato de ${colleagueName}, colega que atende a área.`;
 }
 
 /** ONE's answer to who went to a vacancy's selection (0334). */

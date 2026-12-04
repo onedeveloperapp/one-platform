@@ -83,6 +83,8 @@ const IVO = "5500988880015";
 const JOANA = "5500988880016";
 const KAIO = "5500988880017";
 const LIA = "5500988880018";
+// An invented number of the area code 61 (Distrito Federal), which tells the firm's colleagues apart (0340).
+const MARA = "5561988880019";
 let numberId = "";
 
 async function call(name: string, args: Row): Promise<Row> {
@@ -561,7 +563,10 @@ describe.skipIf(!DB_URL)("any passenger on the firm's WhatsApp", () => {
     });
     await writes(FABIO, "Quero me divorciar, tenho um filho de 5 anos");
     expect(await takeConversationTurns(backend() as never)).toMatchObject({ claimed: 1, called: 1, failed: 0 });
-    expect(await sentTo(FABIO)).toEqual(["Uma pessoa do escritório vai continuar esta conversa com você."]);
+    // ONE's first message to somebody new says who speaks (0340).
+    expect(await sentTo(FABIO)).toEqual([
+      "Oi, aqui é o assistente virtual do escritório Souza Advogados. Uma pessoa do escritório vai continuar esta conversa com você.",
+    ]);
     expect(await state(FABIO)).toMatchObject({
       agent: "person",
       called: true,
@@ -573,9 +578,61 @@ describe.skipIf(!DB_URL)("any passenger on the firm's WhatsApp", () => {
     await writes(GIL, "Fui demitido sem receber nada");
     expect(await takeConversationTurns(backend() as never)).toMatchObject({ claimed: 1, answered: 1, failed: 0 });
     expect(await sentTo(GIL)).toEqual([
-      "Obrigado por escrever. O escritório não atende casos de Trabalhista, por isso não vamos poder ajudar com este assunto. Se tiver outra questão, é só escrever aqui.",
+      "Oi, aqui é o assistente virtual do escritório Souza Advogados. Obrigado por escrever. O escritório não atende casos de Trabalhista, por isso não vamos poder ajudar com este assunto. Se tiver outra questão, é só escrever aqui.",
     ]);
     expect(await state(GIL)).toMatchObject({ agent: "person", called: false });
+
+    // With colleagues the firm registered for the area (0340, M7's item D), ONE passes only the contact of the one of
+    // the state of the person's number, by the attendant's name, records the referral, and sets the conversation aside.
+    await sql.unsafe(`insert into public.firm_attendants (org_id, name) values ($1, 'Clara')`, [FIRM]);
+    const colleagues = await sql.unsafe(
+      `insert into public.firm_colleagues (org_id, name, oab_uf, oab_number, city, phone, email, position, aware_at)
+       values ($1, 'Renata Lins', 'GO', '99101', 'Goiânia', '62900000190', null, 0, now()),
+              ($1, 'Tiago Moreira', 'DF', '99202', 'Brasília', null, 'tiago.moreira@exemplo.adv.br', 1, now())
+       returning id`,
+      [FIRM],
+    );
+    await sql.unsafe(
+      `insert into public.firm_colleague_areas (colleague_id, org_id, law_area)
+       select c.id, $1, 'trabalhista' from unnest($2::uuid[]) c(id)`,
+      [FIRM, colleagues.map((row) => row.id)],
+    );
+    try {
+      model.route = () => ({ assunto: "area", area: "trabalhista", resumo: "Foi demitida.", certeza: "alta" });
+      await writes(MARA, "Fui demitida sem receber nada");
+      expect(await takeConversationTurns(backend() as never)).toMatchObject({ claimed: 1, answered: 1, failed: 0 });
+      expect(await sentTo(MARA)).toEqual([
+        "Oi, aqui é Clara, assistente virtual do escritório Souza Advogados. Obrigado por escrever. O escritório não atende casos de Trabalhista, mas indica quem atende: Tiago Moreira, OAB/DF 99.202, em Brasília. O contato é tiago.moreira@exemplo.adv.br.",
+      ]);
+      expect(await state(MARA)).toMatchObject({ agent: "person", called: false });
+      expect(
+        await sql.unsafe(
+          `select r.colleague_name, r.colleague_oab, r.law_area, r.chosen_by from public.firm_referrals r
+             join public.wa_conversations c on c.id = r.conversation_id
+           where c.org_id = $1 and c.contact_wa_id = $2`,
+          [FIRM, MARA],
+        ),
+      ).toEqual([
+        { colleague_name: "Tiago Moreira", colleague_oab: "OAB/DF 99202", law_area: "trabalhista", chosen_by: "state" },
+      ]);
+      expect(
+        await sql.unsafe(
+          `select e.kind, coalesce(e.data ->> 'way', e.data ->> 'reason') as said from public.wa_conversation_events e
+             join public.wa_conversations c on c.id = e.conversation_id
+           where c.org_id = $1 and c.contact_wa_id = $2 and e.kind in ('routed', 'set_aside') order by e.kind`,
+          [FIRM, MARA],
+        ),
+      ).toEqual([
+        { kind: "routed", said: "referred" },
+        {
+          kind: "set_aside",
+          said: "Área que o escritório não atende (Trabalhista): o ONE passou o contato de Tiago Moreira, colega que atende a área.",
+        },
+      ]);
+    } finally {
+      await sql.unsafe(`delete from public.firm_attendants where org_id = $1`, [FIRM]);
+      await sql.unsafe(`delete from public.firm_colleagues where org_id = $1`, [FIRM]);
+    }
 
     // Nothing of a client: no answer, and the team sees it with no urgency.
     model.route = () => ({ assunto: "nao_juridico", area: "", resumo: "", certeza: "alta" });
@@ -630,7 +687,7 @@ describe.skipIf(!DB_URL)("any passenger on the firm's WhatsApp", () => {
       model.briefings.some((briefing) => briefing.includes("vagas_abertas") && briefing.includes("Estagiário")),
     ).toBe(true);
     expect(await sentTo(LIA)).toEqual([
-      "Obrigado pelo interesse na vaga Estagiário. Seu contato entrou na seleção do escritório, e alguém do time responde por aqui. Se quiser, mande aqui o seu currículo em PDF.",
+      "Oi, aqui é o assistente virtual do escritório Souza Advogados. Obrigado pelo interesse na vaga Estagiário. Seu contato entrou na seleção do escritório, e alguém do time responde por aqui. Se quiser, mande aqui o seu currículo em PDF.",
     ]);
     expect(await state(LIA)).toMatchObject({ agent: "person", called: false, route: { vacancy: vacancy!.id } });
     expect(
