@@ -53,11 +53,19 @@ select is(
    where v.module = 'direito-do-passageiro' and v.status = 'published' order by v.version desc limit 1),
   (select version from public.prompt_versions where task = 'caso.documento.leitura' and is_active),
   'the passenger module''s latest published version pins it');
+-- 0293's own version is the first that pins the reading in force: a later one (0342's) changes another task.
+create function pg_temp.pinned_first() returns integer language sql as $$
+  select min(v.version) from public.module_versions v
+  where v.module = 'direito-do-passageiro' and v.status = 'published'
+    and (v.manifest #>> '{prompts,caso.documento.leitura}')::integer
+      = (select version from public.prompt_versions where task = 'caso.documento.leitura' and is_active);
+$$;
 select is(
   (select (n.manifest -> 'prompts') - 'caso.documento.leitura' from public.module_versions n
-   where n.module = 'direito-do-passageiro' and n.status = 'published' order by n.version desc limit 1),
+   where n.module = 'direito-do-passageiro' and n.version = pg_temp.pinned_first()),
   (select (o.manifest -> 'prompts') - 'caso.documento.leitura' from public.module_versions o
-   where o.module = 'direito-do-passageiro' and o.status = 'published' order by o.version desc offset 1 limit 1),
+   where o.module = 'direito-do-passageiro' and o.status = 'published' and o.version < pg_temp.pinned_first()
+   order by o.version desc limit 1),
   'and keeps every other task as the version before it');
 
 select is(public.module_prompt_version('caso.documento.leitura', null, null),

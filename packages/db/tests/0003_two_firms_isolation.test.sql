@@ -854,6 +854,26 @@ insert into public.chatwoot_staff (org_id, user_id, chatwoot_user_id) values
   ('b1000000-0000-4000-8000-00000000000a', 'a1000000-0000-4000-8000-000000000001', 101),
   ('b1000000-0000-4000-8000-00000000000b', 'a1000000-0000-4000-8000-000000000004', 102);
 
+-- The attendant's name, a colleague to refer with an area and a referral, and a lawyer's hours for meetings (0340, 0341).
+insert into public.firm_attendants (org_id, name) values
+  ('b1000000-0000-4000-8000-00000000000a', 'Clara'),
+  ('b1000000-0000-4000-8000-00000000000b', 'Bruno');
+insert into public.firm_colleagues (id, org_id, name, oab_uf, oab_number, city, phone, aware_at) values
+  ('e3400000-0000-4000-8000-00000000000a', 'b1000000-0000-4000-8000-00000000000a', 'Renata Lins', 'GO', '99101', 'Goiânia', '62900000190', now()),
+  ('e3400000-0000-4000-8000-00000000000b', 'b1000000-0000-4000-8000-00000000000b', 'Tiago Moreira', 'DF', '99202', 'Brasília', '61900000290', now());
+insert into public.firm_colleague_areas (colleague_id, org_id, law_area) values
+  ('e3400000-0000-4000-8000-00000000000a', 'b1000000-0000-4000-8000-00000000000a', 'familia'),
+  ('e3400000-0000-4000-8000-00000000000b', 'b1000000-0000-4000-8000-00000000000b', 'familia');
+insert into public.firm_referrals (org_id, conversation_id, colleague_id, law_area, colleague_name, colleague_oab, chosen_by) values
+  ('b1000000-0000-4000-8000-00000000000a', 'f2000000-0000-4000-8000-00000000000a', 'e3400000-0000-4000-8000-00000000000a', 'familia', 'Renata Lins', 'OAB/GO 99.101', 'first'),
+  ('b1000000-0000-4000-8000-00000000000b', 'f2000000-0000-4000-8000-00000000000b', 'e3400000-0000-4000-8000-00000000000b', 'familia', 'Tiago Moreira', 'OAB/DF 99.202', 'first');
+insert into public.meeting_settings (org_id, user_id) values
+  ('b1000000-0000-4000-8000-00000000000a', 'a1000000-0000-4000-8000-000000000001'),
+  ('b1000000-0000-4000-8000-00000000000b', 'a1000000-0000-4000-8000-000000000004');
+insert into public.meeting_hours (org_id, user_id, weekday, starts_at, ends_at) values
+  ('b1000000-0000-4000-8000-00000000000a', 'a1000000-0000-4000-8000-000000000001', 1, '09:00', '12:00'),
+  ('b1000000-0000-4000-8000-00000000000b', 'a1000000-0000-4000-8000-000000000004', 1, '09:00', '12:00');
+
 -- ---------- The fixture covers every table that carries the firm ----------
 
 select is(
@@ -910,9 +930,9 @@ select is(
     'consent_acceptances', 'court_login_uses',
     'deadlines', 'djen_captures', 'djen_case_reads', 'dossiers', 'draft_templates', 'entitlement_grants', 'extension_links', 'fee_terms', 'files', 'filing_access_asks', 'filing_batch_notices', 'filing_batches', 'filing_lookup_asks', 'filing_lookups', 'filing_package_items', 'filing_packages',
     'filing_receipts', 'filing_submissions', 'filing_waits_reminders', 'finance_access', 'finance_accountants', 'finance_accounts', 'finance_bill_payments', 'finance_bills', 'finance_budgets', 'finance_categories', 'finance_closings', 'finance_cost_centers', 'finance_entries', 'finance_imports', 'finance_invoices', 'finance_package_sends', 'finance_receipts', 'finance_rules', 'finance_series',
-    'finance_statement_lines', 'finance_statements', 'firm_area_script_requests', 'firm_area_scripts', 'firm_areas', 'firm_autonomy', 'firm_brands', 'firm_calendars',
-    'firm_claim_defaults', 'firm_filing_ways', 'firm_invitations', 'firm_marketing_terms', 'firm_message_texts', 'firm_modules', 'firm_notice_kinds', 'firm_one_work_cost', 'firm_one_work_minutes', 'firm_operations', 'firm_payment_info', 'firm_personalities', 'firm_personality_requests', 'firm_personality_uses', 'firm_settlement_floors', 'firm_signers', 'flight_alerts', 'flight_checks', 'flight_segments', 'free_justice_answers', 'funnel_card_events', 'funnel_cards', 'funnel_loss_reasons', 'funnel_stages', 'hearing_briefs', 'hearing_contacts', 'hearing_reports', 'hearing_staff_messages', 'hearings', 'import_batches', 'import_rows', 'invoices',
-    'issued_documents', 'judgment_paths', 'judgment_sessions', 'lawsuit_amounts', 'lawsuit_facts', 'lawyer_filing_ways', 'lawyer_signature_uses', 'legal_sources', 'marketing_segments', 'memberships',
+    'finance_statement_lines', 'finance_statements', 'firm_area_script_requests', 'firm_area_scripts', 'firm_areas', 'firm_attendants', 'firm_autonomy', 'firm_brands', 'firm_calendars',
+    'firm_claim_defaults', 'firm_colleague_areas', 'firm_colleagues', 'firm_filing_ways', 'firm_invitations', 'firm_marketing_terms', 'firm_message_texts', 'firm_modules', 'firm_notice_kinds', 'firm_one_work_cost', 'firm_one_work_minutes', 'firm_operations', 'firm_payment_info', 'firm_personalities', 'firm_personality_requests', 'firm_personality_uses', 'firm_referrals', 'firm_settlement_floors', 'firm_signers', 'flight_alerts', 'flight_checks', 'flight_segments', 'free_justice_answers', 'funnel_card_events', 'funnel_cards', 'funnel_loss_reasons', 'funnel_stages', 'hearing_briefs', 'hearing_contacts', 'hearing_reports', 'hearing_staff_messages', 'hearings', 'import_batches', 'import_rows', 'invoices',
+    'issued_documents', 'judgment_paths', 'judgment_sessions', 'lawsuit_amounts', 'lawsuit_facts', 'lawyer_filing_ways', 'lawyer_signature_uses', 'legal_sources', 'marketing_segments', 'meeting_hours', 'meeting_settings', 'memberships',
     'money_releases', 'money_shares', 'money_statements', 'movements', 'notice_optins', 'notice_stops', 'onboarding_state', 'partner_invitations', 'partner_links', 'passenger_welcomes', 'pax_firm_clauses', 'payroll_lines', 'payroll_months',
     'people', 'person_data_requests',
     'piece_fact_checks', 'pop_runs', 'pops', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings', 'publication_actions', 'publication_readings', 'publications', 'record_versions',
@@ -1089,8 +1109,8 @@ select is(
     'client_links', 'client_notices', 'closing_goals',
     'consent_acceptances', 'deadlines', 'djen_captures', 'djen_case_reads', 'dossiers', 'draft_templates', 'entitlement_grants', 'files',
     'filing_access_asks', 'filing_batch_notices', 'filing_batches', 'filing_lookup_asks', 'filing_lookups', 'filing_package_items', 'filing_packages',
-    'filing_receipts', 'filing_submissions', 'filing_waits_reminders', 'finance_access', 'firm_area_script_requests', 'firm_area_scripts', 'firm_areas', 'firm_autonomy', 'firm_brands', 'firm_calendars', 'firm_claim_defaults', 'firm_filing_ways', 'firm_marketing_terms', 'firm_message_texts', 'firm_modules', 'firm_notice_kinds', 'firm_operations', 'firm_personalities', 'firm_personality_requests', 'firm_personality_uses', 'firm_settlement_floors', 'firm_signers', 'flight_alerts', 'flight_checks', 'flight_segments', 'free_justice_answers', 'funnel_card_events', 'funnel_cards', 'funnel_loss_reasons', 'funnel_stages', 'hearing_briefs', 'hearing_contacts', 'hearing_reports', 'hearing_staff_messages', 'hearings', 'import_batches',
-    'import_rows', 'invoices', 'issued_documents', 'judgment_paths', 'judgment_sessions', 'lawsuit_amounts', 'lawsuit_facts', 'lawyer_filing_ways', 'lawyer_signature_uses', 'legal_sources',
+    'filing_receipts', 'filing_submissions', 'filing_waits_reminders', 'finance_access', 'firm_area_script_requests', 'firm_area_scripts', 'firm_areas', 'firm_attendants', 'firm_autonomy', 'firm_brands', 'firm_calendars', 'firm_claim_defaults', 'firm_colleague_areas', 'firm_colleagues', 'firm_filing_ways', 'firm_marketing_terms', 'firm_message_texts', 'firm_modules', 'firm_notice_kinds', 'firm_operations', 'firm_personalities', 'firm_personality_requests', 'firm_personality_uses', 'firm_referrals', 'firm_settlement_floors', 'firm_signers', 'flight_alerts', 'flight_checks', 'flight_segments', 'free_justice_answers', 'funnel_card_events', 'funnel_cards', 'funnel_loss_reasons', 'funnel_stages', 'hearing_briefs', 'hearing_contacts', 'hearing_reports', 'hearing_staff_messages', 'hearings', 'import_batches',
+    'import_rows', 'invoices', 'issued_documents', 'judgment_paths', 'judgment_sessions', 'lawsuit_amounts', 'lawsuit_facts', 'lawyer_filing_ways', 'lawyer_signature_uses', 'legal_sources', 'meeting_hours', 'meeting_settings',
     'memberships', 'movements', 'notice_optins', 'notice_stops', 'partner_links', 'passenger_welcomes', 'pax_firm_clauses', 'people', 'piece_fact_checks', 'pop_runs', 'pops', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings',
     'publication_actions', 'publication_readings', 'publications',
     'residence_declarations', 'signature_envelopes',
@@ -1132,9 +1152,9 @@ select is(
     'consent_acceptances', 'court_login_uses',
     'deadlines', 'djen_captures', 'djen_case_reads', 'dossiers', 'draft_templates', 'entitlement_grants', 'extension_links', 'fee_terms', 'files', 'filing_access_asks', 'filing_batch_notices', 'filing_batches', 'filing_lookup_asks', 'filing_lookups', 'filing_package_items', 'filing_packages',
     'filing_receipts', 'filing_submissions', 'filing_waits_reminders', 'finance_access', 'finance_accountants', 'finance_accounts', 'finance_bill_payments', 'finance_bills', 'finance_budgets', 'finance_categories', 'finance_closings', 'finance_cost_centers', 'finance_entries', 'finance_imports', 'finance_invoices', 'finance_package_sends', 'finance_receipts', 'finance_rules', 'finance_series',
-    'finance_statement_lines', 'finance_statements', 'firm_area_script_requests', 'firm_area_scripts', 'firm_areas', 'firm_autonomy', 'firm_brands', 'firm_calendars',
-    'firm_claim_defaults', 'firm_filing_ways', 'firm_invitations', 'firm_marketing_terms', 'firm_message_texts', 'firm_modules', 'firm_notice_kinds', 'firm_one_work_cost', 'firm_one_work_minutes', 'firm_operations', 'firm_payment_info', 'firm_personalities', 'firm_personality_requests', 'firm_personality_uses', 'firm_settlement_floors', 'firm_signers', 'flight_alerts', 'flight_checks', 'flight_segments', 'free_justice_answers', 'funnel_card_events', 'funnel_cards', 'funnel_loss_reasons', 'funnel_stages', 'hearing_briefs', 'hearing_contacts', 'hearing_reports', 'hearing_staff_messages', 'hearings', 'import_batches', 'import_rows', 'invoices',
-    'issued_documents', 'judgment_paths', 'judgment_sessions', 'lawsuit_amounts', 'lawsuit_facts', 'lawyer_filing_ways', 'lawyer_signature_uses', 'legal_sources', 'marketing_segments', 'memberships',
+    'finance_statement_lines', 'finance_statements', 'firm_area_script_requests', 'firm_area_scripts', 'firm_areas', 'firm_attendants', 'firm_autonomy', 'firm_brands', 'firm_calendars',
+    'firm_claim_defaults', 'firm_colleague_areas', 'firm_colleagues', 'firm_filing_ways', 'firm_invitations', 'firm_marketing_terms', 'firm_message_texts', 'firm_modules', 'firm_notice_kinds', 'firm_one_work_cost', 'firm_one_work_minutes', 'firm_operations', 'firm_payment_info', 'firm_personalities', 'firm_personality_requests', 'firm_personality_uses', 'firm_referrals', 'firm_settlement_floors', 'firm_signers', 'flight_alerts', 'flight_checks', 'flight_segments', 'free_justice_answers', 'funnel_card_events', 'funnel_cards', 'funnel_loss_reasons', 'funnel_stages', 'hearing_briefs', 'hearing_contacts', 'hearing_reports', 'hearing_staff_messages', 'hearings', 'import_batches', 'import_rows', 'invoices',
+    'issued_documents', 'judgment_paths', 'judgment_sessions', 'lawsuit_amounts', 'lawsuit_facts', 'lawyer_filing_ways', 'lawyer_signature_uses', 'legal_sources', 'marketing_segments', 'meeting_hours', 'meeting_settings', 'memberships',
     'money_releases', 'money_shares', 'money_statements', 'movements', 'notice_optins', 'notice_stops', 'onboarding_state', 'partner_invitations', 'partner_links', 'passenger_welcomes', 'pax_firm_clauses', 'payroll_lines', 'payroll_months',
     'people', 'person_data_requests',
     'piece_fact_checks', 'pop_runs', 'pops', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings', 'publication_actions', 'publication_readings', 'publications', 'record_versions',

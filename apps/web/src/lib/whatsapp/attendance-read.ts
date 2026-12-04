@@ -5,6 +5,7 @@ import { isFirmFunction } from "@/lib/firm/roles";
 import {
   type ContactCard,
   contactCardOf,
+  funnelCardsOf,
   type QuickReply,
   type RoomThread,
   type ScheduledItem,
@@ -184,7 +185,7 @@ export async function readThreadExtras(
     timeZone: string | null;
   },
 ): Promise<ThreadExtras | null> {
-  const [notes, later, waits, contact] = await Promise.all([
+  const [notes, later, waits, contact, referred, funnel] = await Promise.all([
     supabase
       .from("wa_conversation_notes")
       .select("id, author_id, body, created_at")
@@ -210,6 +211,16 @@ export async function readThreadExtras(
           .in("reply_message_id", [...input.messageIds])
       : Promise.resolve({ data: [], error: null }),
     supabase.rpc("conversation_contact", { target_conversation: input.conversationId }),
+    // The colleague ONE referred the contact to (0340), the latest: who, by which registration, when.
+    supabase
+      .from("firm_referrals")
+      .select("colleague_name, colleague_oab, created_at")
+      .eq("org_id", input.orgId)
+      .eq("conversation_id", input.conversationId)
+      .order("created_at", { ascending: false })
+      .limit(1),
+    // Where the contact stands on the Funil of each area with a card of theirs (0336).
+    supabase.rpc("conversation_funnel", { target_conversation: input.conversationId }),
   ]);
   if (notes.error || later.error || waits.error) return null;
 
@@ -269,8 +280,38 @@ export async function readThreadExtras(
       }),
     answeredIn,
     // A card that could not be read leaves its column saying so; the thread stays.
-    contact: contact.error ? null : contactCardOf(contact.data),
+    contact: withFunnel(
+      contact.error ? null : withReferral(contactCardOf(contact.data), referred, input.timeZone),
+      funnel,
+    ),
   };
+}
+
+/** The card with the contact's cards on the Funil, one per area; read with an error, the card keeps its own line. */
+function withFunnel(card: ContactCard | null, read: { data: unknown; error: unknown }): ContactCard | null {
+  if (!card || read.error) return card;
+  return { ...card, funnelCards: funnelCardsOf(read.data) };
+}
+
+/** The card with the colleague ONE referred the contact to; a referral that could not be read is left out. */
+function withReferral(
+  card: ContactCard | null,
+  read: { data: unknown; error: unknown },
+  timeZone: string | null,
+): ContactCard | null {
+  if (!card || read.error) return card;
+  const row = ((read.data ?? []) as { colleague_name: string; colleague_oab: string; created_at: string }[])[0];
+  return row
+    ? {
+        ...card,
+        referral: {
+          colleague: row.colleague_name,
+          oab: row.colleague_oab,
+          at: row.created_at,
+          atLabel: momentLabel(row.created_at, timeZone),
+        },
+      }
+    : card;
 }
 
 /** The mark of what the attendance screen shows (`firm_inbox_pulse`, 0327 and 0329), read with what it shows. */

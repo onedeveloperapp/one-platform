@@ -49,6 +49,7 @@ import { queueStatementWork } from "@/lib/cases/statements-work";
 import {
   byPersonMessage,
   calledMessage,
+  caseCoursesOf,
   caseOpenedNoLinkMessage,
   caseStepsMessage,
   cleanReply,
@@ -73,6 +74,7 @@ import {
   turnFilesOf,
 } from "@/lib/conversations/agent";
 import { assistantWho, presented } from "@/lib/conversations/attendant";
+import { colleagueForReferral, type Referral } from "@/lib/conversations/colleagues";
 import {
   CEP_NOT_FOUND,
   CEP_QUESTION,
@@ -170,7 +172,6 @@ import {
   personReason,
   referralReason,
   referralText,
-  type ReferredColleague,
   type Route,
   ROUTE_TASK,
   routeInput,
@@ -192,11 +193,9 @@ import { createServiceClient } from "@flyee/auth/service";
 import { BRAND } from "@flyee/content";
 import { normalizeImage } from "@flyee/documents/normalize";
 import type { FileStore } from "@flyee/documents/types";
-import { formatPhoneBr, viaCep } from "@flyee/fields";
+import { viaCep } from "@flyee/fields";
 import { optionOfReply, triageVerdict } from "@flyee/rules/area-triage";
-import { formatOab, type OabState } from "@flyee/rules/oab";
 import { qualify } from "@flyee/rules/qualification";
-import { chooseColleague } from "@flyee/rules/referral";
 import { checkMessage } from "@flyee/whatsapp/rules";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -1317,7 +1316,7 @@ type Tell = (body: string) => Promise<boolean>;
  * the turn.
  */
 /** The firm's approved profile (0272), for ONE's words to follow; none where the firm approved none or it could not be read. */
-async function approvedPersonality(
+export async function approvedPersonality(
   service: SupabaseClient,
   orgId: string,
 ): Promise<{ id: string; profile: FirmProfile } | null> {
@@ -1341,7 +1340,7 @@ async function notePersonalityUse(service: SupabaseClient, runId: string, person
 }
 
 /** The areas of law ONE knows (0256), as the routing hands them to the model; none when they could not be read. */
-async function lawAreasOf(service: SupabaseClient): Promise<LawAreaInfo[]> {
+export async function lawAreasOf(service: SupabaseClient): Promise<LawAreaInfo[]> {
   const { data, error } = await service
     .from("law_areas")
     .select("key, name, covers")
@@ -1359,7 +1358,7 @@ async function lawAreasOf(service: SupabaseClient): Promise<LawAreaInfo[]> {
  * The firm's open vacancies (0324), as the routing hands them to the model (0334): the id and the title, nothing of
  * their criteria; none when they could not be read, so a wish to work reads as before.
  */
-async function openVacanciesOf(service: SupabaseClient, orgId: string): Promise<OpenVacancy[]> {
+export async function openVacanciesOf(service: SupabaseClient, orgId: string): Promise<OpenVacancy[]> {
   const { data, error } = await service
     .from("vacancies")
     .select("id, title")
@@ -1457,22 +1456,9 @@ async function attendantNameOf(service: SupabaseClient, orgId: string): Promise<
   return typeof name === "string" && name.trim() ? name.trim() : null;
 }
 
-type ColleagueRow = {
-  id: string;
-  name: string;
-  oab_uf: string;
-  oab_number: string;
-  city: string;
-  phone: string | null;
-  email: string | null;
-};
-
-type Referral = { colleagueId: string; chosenBy: "city" | "state" | "first"; said: ReferredColleague };
-
 /**
- * The colleague ONE refers for an area the firm does not attend (0340), by `@flyee/rules/referral`: the one of the city
- * the person said, else of the state of their number, else the first of the firm's list. None when the firm
- * registered none for the area, or the colleagues could not be read.
+ * The colleague ONE refers for an area the firm does not attend (0340): by the city the person said, else by the state
+ * of the conversation's number, else the first of the firm's list.
  */
 async function referralOf(
   service: SupabaseClient,
@@ -1481,46 +1467,15 @@ async function referralOf(
   areaKey: string,
   city: string | null,
 ): Promise<Referral | null> {
-  const { data: areas, error } = await service
-    .from("firm_colleague_areas")
-    .select("colleague_id")
-    .eq("org_id", orgId)
-    .eq("law_area", areaKey);
-  if (error) return null;
-  const ids = ((areas ?? []) as { colleague_id: string }[]).map((row) => row.colleague_id);
-  if (ids.length === 0) return null;
-  const { data: rows, error: readError } = await service
-    .from("firm_colleagues")
-    .select("id, name, oab_uf, oab_number, city, phone, email")
-    .eq("org_id", orgId)
-    .is("removed_at", null)
-    .in("id", ids)
-    .order("position")
-    .order("created_at");
-  if (readError) return null;
   const { data: conversation } = await service
     .from("wa_conversations")
     .select("contact_wa_id")
     .eq("id", conversationId)
     .maybeSingle();
-  const choice = chooseColleague(
-    ((rows ?? []) as ColleagueRow[]).map((row) => ({ id: row.id, city: row.city, state: row.oab_uf, row })),
-    { city, whatsapp: typeof conversation?.contact_wa_id === "string" ? conversation.contact_wa_id : null },
-  );
-  if (!choice) return null;
-  const { row } = choice.colleague;
-  const contact = row.phone ? formatPhoneBr(row.phone) : (row.email ?? "");
-  if (!contact) return null;
-  return {
-    colleagueId: row.id,
-    chosenBy: choice.chosenBy,
-    said: {
-      name: row.name,
-      oab: formatOab({ uf: row.oab_uf as OabState, number: row.oab_number }),
-      city: row.city,
-      contact,
-    },
-  };
+  return colleagueForReferral(service, orgId, areaKey, {
+    city,
+    whatsapp: typeof conversation?.contact_wa_id === "string" ? conversation.contact_wa_id : null,
+  });
 }
 
 /** ONE takes the way a new contact's subject chose (0257): it says the firm's words, calls a person, or sets aside. */
@@ -2500,6 +2455,16 @@ async function takeTurn(service: SupabaseClient, held: Held, report: TurnReport)
     ) {
       // ONE took them in (0176), or the way of their subject (0257): asked, decided, called a person or set aside.
     } else if (words.length > 0) {
+      // What the client's own link shows of each of their cases (0342): "como está o meu processo" is answered with it
+      // and nothing else. A read that fails leaves the case's course out, and the model calls the case's lawyer.
+      if (context.cases.length > 0) {
+        context.courses = caseCoursesOf(
+          await rpc(service, "conversation_case_course", {
+            target_conversation: held.conversationId,
+            target_claim: held.claim,
+          }).catch(() => null),
+        );
+      }
       // The firm's profile (0272): ONE writes as the firm speaks, within the rules for everybody.
       const personality = await approvedPersonality(service, context.orgId);
       const run = await runFirmTask({

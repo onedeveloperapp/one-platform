@@ -49,10 +49,12 @@ const DOCUMENT_ACCEPT =
  * conversations of example written from it, and publishes it. An area with no script published yet goes on to a
  * person of the firm, with what the client needs (0257): the step never holds the setup.
  */
-export function useAreasStep(input: { initial: AreaScriptsState | null; blocked: boolean }): Pick<
-  WizardStep,
-  "content" | "canAdvance" | "onPrimary" | "busy" | "primaryLabel" | "done"
-> & {
+export function useAreasStep(input: {
+  initial: AreaScriptsState | null;
+  blocked: boolean;
+  /** Outside the setup (the Atendente page), which lists the modules itself: the setup's own lines stay out. */
+  inPage?: boolean;
+}): Pick<WizardStep, "content" | "canAdvance" | "onPrimary" | "busy" | "primaryLabel" | "done"> & {
   skippable: boolean;
 } {
   const t = useTranslations("product");
@@ -135,7 +137,9 @@ export function useAreasStep(input: { initial: AreaScriptsState | null; blocked:
   ) : (
     <Box className="flex flex-col gap-4">
       {state.areas.length === 0 ? (
-        <StateLine tone="done">{t("setup-areas-none")}</StateLine>
+        input.inPage ? null : (
+          <StateLine tone="done">{t("setup-areas-none")}</StateLine>
+        )
       ) : (
         state.areas.map((area) => (
           <AreaCard
@@ -155,7 +159,7 @@ export function useAreasStep(input: { initial: AreaScriptsState | null; blocked:
           />
         ))
       )}
-      {state.moduleAreas.length > 0 ? (
+      {state.moduleAreas.length > 0 && !input.inPage ? (
         <StateLine tone="info">{t("setup-areas-modules", { list: state.moduleAreas.join(" · ") })}</StateLine>
       ) : null}
       {pending.length > 0 ? (

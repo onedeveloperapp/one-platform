@@ -319,9 +319,13 @@ select is(
     'finance_statements.account_id',
     -- An area of a firm names the area of law ONE knows (0256), which is platform data, never deleted.
     'firm_areas.law_area',
+    -- A colleague's area (0340) names an area of law too, platform data, never deleted.
+    'firm_colleague_areas.law_area',
     'firm_filing_ways.term_id',
     'firm_modules.module_key',
     'firm_notice_kinds.kind',
+    -- A referral keeps the area of law it was made for (0340).
+    'firm_referrals.law_area',
     'flight_segments.destination_iata',
     'flight_segments.origin_iata',
     -- A card's stage (0336): a stage with cards is never deleted (save_funnel_stages moves them first), and both go with the firm.

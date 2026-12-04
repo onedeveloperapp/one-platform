@@ -25,8 +25,14 @@ function fold(data: unknown, error: { message: string } | null): MessageResult {
   };
 }
 
+/** The moment of the conversation a message is said in (0340): the groups of the Atendente page. */
+export type MessageStage = "first_contact" | "case_opens" | "fees_doubts";
+
+const STAGES: readonly MessageStage[] = ["first_contact", "case_opens", "fees_doubts"];
+
 export type FirmMessages = {
   messages: (OneMessage & {
+    stage: MessageStage;
     current: string | null;
     versions: { version: number; body: string; active: boolean; writtenAt: string }[];
   })[];
@@ -39,7 +45,7 @@ export async function readFirmMessages(): Promise<{ ok: true; data: FirmMessages
   const [messages, texts] = await Promise.all([
     context.supabase
       .from("one_messages")
-      .select("key, name, where_said, required, optional, example")
+      .select("key, name, where_said, required, optional, example, stage")
       .order("position"),
     context.supabase
       .from("firm_message_texts")
@@ -66,6 +72,7 @@ export async function readFirmMessages(): Promise<{ ok: true; data: FirmMessages
           required: string[];
           optional: string[];
           example: string;
+          stage: string | null;
         }[]
       ).map((message) => {
         const versions = rows.filter((row) => row.key === message.key);
@@ -76,6 +83,7 @@ export async function readFirmMessages(): Promise<{ ok: true; data: FirmMessages
           required: message.required ?? [],
           optional: message.optional ?? [],
           example: message.example,
+          stage: STAGES.find((stage) => stage === message.stage) ?? "first_contact",
           current: versions.find((row) => row.active)?.body ?? null,
           versions: versions.map((row) => ({
             version: row.version,
@@ -98,7 +106,10 @@ export async function saveFirmMessage(key: string, body: string): Promise<Messag
     target_body: String(body ?? "").slice(0, 1200),
   });
   const result = fold(data, error);
-  if (result.ok) revalidatePath("/settings/mensagens");
+  if (result.ok) {
+    revalidatePath("/settings/mensagens");
+    revalidatePath("/atendimento/atendente");
+  }
   return result;
 }
 
@@ -110,7 +121,10 @@ export async function resetFirmMessage(key: string): Promise<MessageResult> {
     target_key: key,
   });
   const result = fold(data, error);
-  if (result.ok) revalidatePath("/settings/mensagens");
+  if (result.ok) {
+    revalidatePath("/settings/mensagens");
+    revalidatePath("/atendimento/atendente");
+  }
   return result;
 }
 
@@ -123,6 +137,9 @@ export async function restoreFirmMessage(key: string, version: number): Promise<
     target_version: version,
   });
   const result = fold(data, error);
-  if (result.ok) revalidatePath("/settings/mensagens");
+  if (result.ok) {
+    revalidatePath("/settings/mensagens");
+    revalidatePath("/atendimento/atendente");
+  }
   return result;
 }

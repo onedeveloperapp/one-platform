@@ -25,6 +25,7 @@ import IllustrationEmail from "@/icons/illustrations/illustration-email";
 import IllustrationPhone from "@/icons/illustrations/illustration-phone";
 import IllustrationSupport from "@/icons/illustrations/illustration-support";
 import NiFlash from "@/icons/nexture/ni-flash";
+import NiRobot from "@/icons/nexture/ni-robot";
 import NiSendUpRight from "@/icons/nexture/ni-send-up-right";
 import NiSoundOff from "@/icons/nexture/ni-sound-off";
 import NiSoundOn from "@/icons/nexture/ni-sound-on";
@@ -176,6 +177,12 @@ export default function InboxView({ state }: { state: InboxState }) {
 
   const more: QuickAction[] = ready
     ? [
+        {
+          key: "attendant",
+          label: t("inbox-attendant-open"),
+          icon: <NiRobot size="small" />,
+          onClick: () => router.push("/atendimento/atendente"),
+        },
         {
           key: "quick",
           label: t("inbox-quick-title"),

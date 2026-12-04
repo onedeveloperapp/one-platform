@@ -190,7 +190,37 @@ export type ContactCard = {
   } | null;
   cases: number;
   lawyer: { id: string; name: string } | null;
+  /** The contact's cards on the Funil (0336), one per area, read beside the card. */
+  funnelCards?: FunnelCardLine[];
+  /** The colleague of another area ONE referred the contact to (0340), read beside the card. */
+  referral?: { colleague: string; oab: string; at: string; atLabel: string } | null;
 };
+
+/** A contact's card on the Funil of an area (`conversation_funnel`, 0336): the open one, or the latest closed. */
+export type FunnelCardLine = {
+  areaId: string;
+  area: string;
+  stage: string;
+  outcome: "won" | "lost" | null;
+  valueCents: number | null;
+};
+
+export function funnelCardsOf(raw: unknown): FunnelCardLine[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item) => {
+    const row = (item ?? {}) as Record<string, unknown>;
+    if (typeof row.area_id !== "string" || typeof row.area !== "string" || typeof row.stage !== "string") return [];
+    return [
+      {
+        areaId: row.area_id,
+        area: row.area,
+        stage: row.stage,
+        outcome: row.outcome === "won" || row.outcome === "lost" ? row.outcome : null,
+        valueCents: typeof row.value_cents === "number" ? row.value_cents : null,
+      },
+    ];
+  });
+}
 
 /** The contact's card as the database answers it; null when it is not one. */
 export function contactCardOf(raw: unknown): ContactCard | null {

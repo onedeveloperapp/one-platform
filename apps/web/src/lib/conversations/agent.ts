@@ -211,7 +211,30 @@ export type TurnContext = {
   messages: TurnMessage[];
   /** The name the firm gave its attendant (0340), read with the turn; none, ONE speaks as the firm's assistant. */
   attendant?: string | null;
+  /**
+   * What the client's own link shows of each of their cases (0342), read with the turn for a client of the firm: the
+   * conversation answers "como está o meu processo" only with it.
+   */
+  courses?: CaseCourse[];
 };
+
+/** What a client's link shows of one of their cases (0342), by the case's number, as the database words it. */
+export type CaseCourse = { seq: number; facts: Record<string, unknown> };
+
+/** The cases' courses `conversation_case_course` read; none when it could not be read. */
+export function caseCoursesOf(raw: unknown): CaseCourse[] {
+  if (!raw || typeof raw !== "object" || (raw as { ok?: unknown }).ok !== true) return [];
+  const cases = (raw as { cases?: unknown }).cases;
+  if (!Array.isArray(cases)) return [];
+  return cases.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const seq = Number((item as { numero?: unknown }).numero);
+    const facts = (item as { o_que_o_link_mostra?: unknown }).o_que_o_link_mostra;
+    return Number.isInteger(seq) && facts && typeof facts === "object" && !Array.isArray(facts)
+      ? [{ seq, facts: facts as Record<string, unknown> }]
+      : [];
+  });
+}
 
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
@@ -437,6 +460,7 @@ export function minorsOf(context: TurnContext, today: string): string[] {
 export function modelInput(context: TurnContext): Record<string, unknown> {
   return {
     escritorio: context.firm,
+    ...(context.attendant ? { atendente: context.attendant } : {}),
     passageiro: firstNameOf(context.alert?.passengerName || context.contactName || "") || null,
     aviso: context.alert
       ? {
@@ -446,12 +470,16 @@ export function modelInput(context: TurnContext): Record<string, unknown> {
           viaja_com: context.alert.companions.map((companion) => firstNameOf(companion.name) || companion.name),
         }
       : null,
-    casos: context.cases.map((item) => ({
-      numero: item.seq,
-      etapa: item.status,
-      link_enviado: item.linkSent,
-      cliente_terminou_o_link: item.clientFinished,
-    })),
+    casos: context.cases.map((item) => {
+      const course = context.courses?.find((known) => known.seq === item.seq);
+      return {
+        numero: item.seq,
+        etapa: item.status,
+        link_enviado: item.linkSent,
+        cliente_terminou_o_link: item.clientFinished,
+        ...(course ? { o_que_o_link_mostra: course.facts } : {}),
+      };
+    }),
     mensagens: context.messages.map((message) => ({
       quem: message.author,
       tipo: message.kind,

@@ -12,6 +12,7 @@ import NiCheckSquare from "@/icons/nexture/ni-check-square";
 import NiEraser from "@/icons/nexture/ni-eraser";
 import NiListCheck from "@/icons/nexture/ni-list-check";
 import NiMessage from "@/icons/nexture/ni-message";
+import NiMessages from "@/icons/nexture/ni-messages";
 import NiPlug from "@/icons/nexture/ni-plug";
 import NiPuzzle from "@/icons/nexture/ni-puzzle";
 import NiRobot from "@/icons/nexture/ni-robot";
@@ -142,6 +143,13 @@ export default function SettingsMenu({ active }: { active: SettingsMenuActive })
               label={t("settings-messages")}
               icon={<NiMessage size="medium" />}
               selected={active === "messages"}
+            />
+            {/* The attendant lives with the conversations (M7, round 3): a link from here, never a second home. */}
+            <Item
+              href="/atendimento/atendente"
+              label={t("settings-attendant")}
+              icon={<NiMessages size="medium" />}
+              selected={false}
             />
             {managesFirm ? (
               <Item

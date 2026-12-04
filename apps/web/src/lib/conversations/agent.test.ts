@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  caseCoursesOf,
   caseStepsMessage,
   cleanReply,
   declinedMessage,
@@ -143,6 +144,29 @@ describe("ONE in a conversation", () => {
     expect(input.aviso.viaja_com).toEqual(["Laura", "Bruna"]);
     expect(input.mensagens[1].texto).toBe("Meu CPF é [CPF]");
     expect(input.mensagens[2].texto).toBe("e o meu e-mail é [e-mail]");
+  });
+  it("hands the model what the client's link shows of each case, and the attendant's name, only when there are", () => {
+    const courses = caseCoursesOf({
+      ok: true,
+      cases: [
+        { numero: 41, o_que_o_link_mostra: { etapa: "a ação foi protocolada", processos: [] } },
+        { numero: "x", o_que_o_link_mostra: {} },
+        { numero: 99, o_que_o_link_mostra: null },
+      ],
+    });
+    expect(courses).toHaveLength(1);
+    expect(caseCoursesOf({ ok: false })).toEqual([]);
+    expect(caseCoursesOf(null)).toEqual([]);
+    const client = { ...CONTEXT, cases: [{ seq: 41, status: "filed", linkSent: true, clientFinished: true }] };
+    const plain = modelInput(client) as { atendente?: string; casos: Record<string, unknown>[] };
+    expect(plain.atendente).toBeUndefined();
+    expect(plain.casos[0]).not.toHaveProperty("o_que_o_link_mostra");
+    const told = modelInput({ ...client, attendant: "Clara", courses }) as {
+      atendente?: string;
+      casos: Record<string, unknown>[];
+    };
+    expect(told.atendente).toBe("Clara");
+    expect(told.casos[0].o_que_o_link_mostra).toEqual({ etapa: "a ação foi protocolada", processos: [] });
   });
   it("reads what paper a file is, and a file the backend could not bring is one it says it did not receive", () => {
     expect(paperOf({ tipo: "boarding_pass", nome: "  RAFAEL   TESTE " })).toEqual({

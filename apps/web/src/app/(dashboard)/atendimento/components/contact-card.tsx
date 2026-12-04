@@ -12,6 +12,7 @@ import StatusChip from "@/components/product/status-chip";
 import NiListCheck from "@/icons/nexture/ni-list-check";
 import NiPlus from "@/icons/nexture/ni-plus";
 import { caseLabel, ORIGIN_KEY as CASE_ORIGIN_KEY, STATUS_KEY } from "@/lib/cases/cases";
+import { reais } from "@/lib/funnel/funnel";
 import { caseKindLabelKey } from "@/lib/modules/registry";
 import { CLIENT_STATE_KEY, CLIENT_STATE_TONE, FUNNEL_POINT_KEY, isClientState } from "@/lib/people/people";
 import { type TaskCard, taskDue } from "@/lib/tasks/tasks";
@@ -20,6 +21,12 @@ import { formatDayBr } from "@flyee/rules/person";
 
 /** Today on the reader's clock, as the database writes a day. */
 const todayHere = () => new Date().toLocaleDateString("en-CA");
+
+/** A closed card on the Funil says how it ended; the stage it stood in stays on the board. */
+const FUNNEL_OUTCOME_KEY: Record<"won" | "lost", string> = {
+  won: "inbox-contact-funnel-won",
+  lost: "inbox-contact-funnel-lost",
+};
 
 /**
  * "Ficha do contato" (the canvas the owner approved on 2026-12-03): who the person of the conversation is to the firm,
@@ -91,10 +98,33 @@ export default function ContactColumn({
       {
         key: "funnel",
         label: t("inbox-contact-funnel"),
-        value:
-          contact.funnel && contact.funnel in FUNNEL_POINT_KEY
-            ? t(FUNNEL_POINT_KEY[contact.funnel as keyof typeof FUNNEL_POINT_KEY])
-            : undefined,
+        wide: Boolean(contact.funnelCards?.length),
+        // The contact's cards on the Funil (0336), one line per area; with none, where ONE's funnel of clients has them.
+        value: contact.funnelCards?.length ? (
+          <Box component="span" className="flex flex-col gap-0.5">
+            {contact.funnelCards.map((line) => (
+              <Box component="span" key={line.areaId} className="flex flex-wrap items-baseline gap-x-2">
+                <span>
+                  {[
+                    contact.funnelCards!.length > 1 ? line.area : null,
+                    line.outcome ? t(FUNNEL_OUTCOME_KEY[line.outcome]) : line.stage,
+                    line.valueCents !== null ? reais(line.valueCents) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+                <Link
+                  href={`/marketing/funil?area=${line.areaId}`}
+                  className="text-text-primary text-sm font-semibold underline underline-offset-2"
+                >
+                  {t("inbox-contact-funnel-card")}
+                </Link>
+              </Box>
+            ))}
+          </Box>
+        ) : contact.funnel && contact.funnel in FUNNEL_POINT_KEY ? (
+          t(FUNNEL_POINT_KEY[contact.funnel as keyof typeof FUNNEL_POINT_KEY])
+        ) : undefined,
       },
       {
         key: "case",
@@ -126,6 +156,25 @@ export default function ContactColumn({
         ) : undefined,
       },
       { key: "lawyer", label: t("inbox-contact-lawyer"), value: contact.lawyer?.name ?? undefined },
+      {
+        key: "referral",
+        label: t("inbox-contact-referral"),
+        wide: true,
+        value: contact.referral ? (
+          <Box component="span" className="flex flex-col">
+            <span>{`${contact.referral.colleague} · ${contact.referral.oab}`}</span>
+            <Typography variant="body2" component="span" className="text-text-secondary">
+              {t("inbox-contact-referral-when", { when: contact.referral.atLabel })}
+            </Typography>
+            <Link
+              href="/atendimento/atendente?aba=areas"
+              className="text-text-primary font-semibold underline underline-offset-2"
+            >
+              {t("inbox-contact-referral-colleagues")}
+            </Link>
+          </Box>
+        ) : undefined,
+      },
     );
   }
 
