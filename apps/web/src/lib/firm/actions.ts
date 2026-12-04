@@ -78,7 +78,7 @@ function fold(data: unknown, error: { message?: string } | null): FirmActionResu
   return { ok: true, code: typeof answer.code === "string" ? answer.code : "done", data: answer };
 }
 
-const TEAM = "/settings/team";
+const TEAM = "/equipe";
 
 /** A change to the team reaches the shell too (the menu and the gate read the membership). */
 function refreshTeam(): void {

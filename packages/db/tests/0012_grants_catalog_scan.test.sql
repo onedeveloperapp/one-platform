@@ -89,6 +89,8 @@ select is(
     'client_link_statements', 'client_link_terms', 'client_link_write_statement',
     'current_consent_terms', 'firm_invitation_preview', 'partner_invitation_preview',
     'pax_link_answer', 'pax_link_export', 'pax_link_open', 'pax_link_reserve_upload', 'supported_locales',
+    -- What a firm's vacancy shows by its public link, and the application by it (0324).
+    'vacancy_apply', 'vacancy_apply_reserve', 'vacancy_public',
     'verify_document'
   ],
   'an anonymous visitor can call exactly the texts in force, what an invitation link shows, the languages, the check of a document''s public code and what a client''s link lets them do'
@@ -290,6 +292,8 @@ select is(
     'agenda_preferences.calendar_hash',
     -- Why the operator holds a decision for every firm (0016): the operator's note.
     'autonomy_decisions.held_at', 'autonomy_decisions.held_by', 'autonomy_decisions.held_note',
+    -- The backend's bookkeeping of a résumé's reading (0324).
+    'candidates.reading_attempts', 'candidates.reading_claimed_at',
     -- The backend's own bookkeeping of a work it claims: when, how many times, until when.
     'case_advances.after', 'case_advances.attempts', 'case_advances.claimed_at', 'case_advances.claims',
     'case_advances.created_at', 'case_advances.lawsuits_at', 'case_advances.woken_at',
@@ -313,6 +317,8 @@ select is(
     'publications.ai_error', 'publications.ai_rejections', 'publications.ai_retry_after', 'publications.ai_run_id',
     'publications.ai_urgent', 'publications.final_read_at', 'publications.hearing_settled_by',
     'publications.outcome_read_at',
+    -- A person's CPF, the document of their admission and the reason of their exit (0322): who manages the team.
+    'team_people.cpf', 'team_people.file_id', 'team_people.left_reason',
     'test_chats.token'
   ],
   'every column of a table read column by column is granted to a session, or hidden here on purpose'

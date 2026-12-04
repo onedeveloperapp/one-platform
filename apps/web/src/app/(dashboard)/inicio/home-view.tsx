@@ -577,7 +577,7 @@ export default function HomeView({ state }: { state: HomeState }) {
                           }
                           action={
                             ready.today.whatsapp === "none"
-                              ? { label: t("today-empty-action-team"), href: "/settings/team" }
+                              ? { label: t("today-empty-action-team"), href: "/equipe" }
                               : { label: t("today-empty-action-inbox"), href: "/atendimento" }
                           }
                         />

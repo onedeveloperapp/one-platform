@@ -69,7 +69,7 @@ export default function SignersCard({
           titleAs="h3"
           title={t("autonomy-signers-empty-title")}
           description={t("autonomy-signers-empty-body")}
-          action={{ label: t("autonomy-signers-empty-action"), href: "/settings/team" }}
+          action={{ label: t("autonomy-signers-empty-action"), href: "/equipe" }}
         />
       ) : (
         <SignersList

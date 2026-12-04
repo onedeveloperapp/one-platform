@@ -6,8 +6,8 @@ import { MenuItem } from "@/types";
  * what needs somebody today, the cases (a module's own are the cases under it,
  * `/casos?modulo=<key>`: the menu of the modules and their areas went on
  * 2026-11-14, and the overview of the modules is in the settings), the
- * conversations, the approval queue, the filing queue, what the courts published, the deadlines and the hearings, and the team is
- * under Settings. The admin group holds the operator consoles.
+ * conversations, the approval queue, the filing queue, what the courts published, the deadlines and the hearings, and the team
+ * (Equipe). The admin group holds the operator consoles.
  *
  * Each item says who it is for (`canAccess`, decided in `lib/firm/menu.ts`):
  * one that says nothing is for anybody of a firm, so the platform operator,
@@ -47,6 +47,15 @@ export const leftMenuItems: MenuItem[] = [
     description: "menu-pessoas-description",
     color: "text-primary",
     href: "/pessoas",
+  },
+  // Equipe (0322, M7 item L): the firm's people with their bonds, admissions and exits; it left the settings.
+  {
+    id: "equipe",
+    icon: "NiBriefcase",
+    label: "menu-equipe",
+    description: "menu-equipe-description",
+    color: "text-primary",
+    href: "/equipe",
   },
   {
     id: "controladoria",

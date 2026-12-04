@@ -432,6 +432,35 @@ insert into public.firm_payment_info (org_id, pix_kind, pix_key, beneficiary) va
 insert into public.bill_reminders (org_id, bill_id, step, status, reason) values
   ('b1000000-0000-4000-8000-00000000000a', 'f9300000-0000-4000-8000-00000000000a', 'before', 'skipped', 'no_client'),
   ('b1000000-0000-4000-8000-00000000000b', 'f9300000-0000-4000-8000-00000000000b', 'before', 'skipped', 'no_client');
+-- A month of each firm's payroll with a line of the accountant's report (0323).
+insert into public.payroll_months (id, org_id, month) values
+  ('f9324000-0000-4000-8000-00000000000a', 'b1000000-0000-4000-8000-00000000000a', date '2026-11-01'),
+  ('f9324000-0000-4000-8000-00000000000b', 'b1000000-0000-4000-8000-00000000000b', date '2026-11-01');
+insert into public.payroll_lines (org_id, month_id, report_name, net_cents) values
+  ('b1000000-0000-4000-8000-00000000000a', 'f9324000-0000-4000-8000-00000000000a', 'Pessoa de Teste', 100),
+  ('b1000000-0000-4000-8000-00000000000b', 'f9324000-0000-4000-8000-00000000000b', 'Pessoa de Teste', 100);
+-- A vacancy of each firm with a criterion, its interviewer and a candidate with a mark, a line of history and a comment (0324).
+insert into public.vacancies (id, org_id, title, created_by) values
+  ('f9324100-0000-4000-8000-00000000000a', 'b1000000-0000-4000-8000-00000000000a', 'Vaga de teste', 'a1000000-0000-4000-8000-000000000001'),
+  ('f9324100-0000-4000-8000-00000000000b', 'b1000000-0000-4000-8000-00000000000b', 'Vaga de teste', 'a1000000-0000-4000-8000-000000000004');
+insert into public.vacancy_criteria (id, org_id, vacancy_id, position, text) values
+  ('f9324200-0000-4000-8000-00000000000a', 'b1000000-0000-4000-8000-00000000000a', 'f9324100-0000-4000-8000-00000000000a', 1, 'OAB ativa'),
+  ('f9324200-0000-4000-8000-00000000000b', 'b1000000-0000-4000-8000-00000000000b', 'f9324100-0000-4000-8000-00000000000b', 1, 'OAB ativa');
+insert into public.vacancy_interviewers (org_id, vacancy_id, user_id) values
+  ('b1000000-0000-4000-8000-00000000000a', 'f9324100-0000-4000-8000-00000000000a', 'a1000000-0000-4000-8000-000000000001'),
+  ('b1000000-0000-4000-8000-00000000000b', 'f9324100-0000-4000-8000-00000000000b', 'a1000000-0000-4000-8000-000000000004');
+insert into public.candidates (id, org_id, vacancy_id, name, source) values
+  ('f9324300-0000-4000-8000-00000000000a', 'b1000000-0000-4000-8000-00000000000a', 'f9324100-0000-4000-8000-00000000000a', 'Pessoa de Teste', 'manual'),
+  ('f9324300-0000-4000-8000-00000000000b', 'b1000000-0000-4000-8000-00000000000b', 'f9324100-0000-4000-8000-00000000000b', 'Pessoa de Teste', 'manual');
+insert into public.candidate_marks (org_id, candidate_id, criterion_id, state) values
+  ('b1000000-0000-4000-8000-00000000000a', 'f9324300-0000-4000-8000-00000000000a', 'f9324200-0000-4000-8000-00000000000a', 'met'),
+  ('b1000000-0000-4000-8000-00000000000b', 'f9324300-0000-4000-8000-00000000000b', 'f9324200-0000-4000-8000-00000000000b', 'met');
+insert into public.candidate_events (org_id, candidate_id, kind) values
+  ('b1000000-0000-4000-8000-00000000000a', 'f9324300-0000-4000-8000-00000000000a', 'added'),
+  ('b1000000-0000-4000-8000-00000000000b', 'f9324300-0000-4000-8000-00000000000b', 'added');
+insert into public.candidate_comments (org_id, candidate_id, body) values
+  ('b1000000-0000-4000-8000-00000000000a', 'f9324300-0000-4000-8000-00000000000a', 'Comentário de teste.'),
+  ('b1000000-0000-4000-8000-00000000000b', 'f9324300-0000-4000-8000-00000000000b', 'Comentário de teste.');
 insert into public.finance_bill_payments (org_id, bill_id, entry_id, paid_on, base_cents)
 select e.org_id, case when e.org_id = 'b1000000-0000-4000-8000-00000000000a' then 'f9300000-0000-4000-8000-00000000000a'::uuid
                       else 'f9300000-0000-4000-8000-00000000000b'::uuid end, e.id, date '2026-11-01', 100
@@ -840,7 +869,7 @@ select is(
   (select array_agg(table_name order by table_name)
    from pg_temp.firm_rows('b1000000-0000-4000-8000-00000000000a') where visible > 0),
   array[
-    'admin_complaints', 'agenda_digests', 'agenda_preferences', 'ai_runs', 'approvals', 'audit_events', 'bill_reminders', 'billing_operations', 'case_advances', 'case_costs', 'case_document_answers', 'case_documents',
+    'admin_complaints', 'agenda_digests', 'agenda_preferences', 'ai_runs', 'approvals', 'audit_events', 'bill_reminders', 'billing_operations', 'candidate_comments', 'candidate_events', 'candidate_marks', 'candidates', 'case_advances', 'case_costs', 'case_document_answers', 'case_documents',
     'case_draft_citations', 'case_draft_versions', 'case_drafts', 'case_events', 'case_fee_splits', 'case_fees', 'case_forecasts', 'case_interview_answers', 'case_interviews',
     'case_papers', 'case_parties', 'case_statements', 'case_tasks',
     'case_weather', 'cases', 'certificate_inventory', 'chatwoot_room_members', 'chatwoot_rooms', 'civil_court_answers', 'client_consents', 'client_links', 'client_notices', 'client_payment_accounts', 'closing_goals', 'connections',
@@ -850,11 +879,11 @@ select is(
     'finance_statement_lines', 'finance_statements', 'firm_area_script_requests', 'firm_area_scripts', 'firm_areas', 'firm_autonomy', 'firm_brands', 'firm_calendars',
     'firm_claim_defaults', 'firm_filing_ways', 'firm_invitations', 'firm_marketing_terms', 'firm_message_texts', 'firm_modules', 'firm_notice_kinds', 'firm_one_work_cost', 'firm_one_work_minutes', 'firm_operations', 'firm_payment_info', 'firm_personalities', 'firm_personality_requests', 'firm_personality_uses', 'firm_settlement_floors', 'firm_signers', 'flight_alerts', 'flight_checks', 'flight_segments', 'free_justice_answers', 'hearing_briefs', 'hearing_contacts', 'hearing_reports', 'hearing_staff_messages', 'hearings', 'import_batches', 'import_rows', 'invoices',
     'issued_documents', 'judgment_paths', 'judgment_sessions', 'lawsuit_amounts', 'lawsuit_facts', 'lawyer_filing_ways', 'lawyer_signature_uses', 'legal_sources', 'marketing_segments', 'memberships',
-    'money_releases', 'money_shares', 'money_statements', 'movements', 'notice_optins', 'notice_stops', 'onboarding_state', 'partner_invitations', 'partner_links', 'passenger_welcomes', 'pax_firm_clauses',
+    'money_releases', 'money_shares', 'money_statements', 'movements', 'notice_optins', 'notice_stops', 'onboarding_state', 'partner_invitations', 'partner_links', 'passenger_welcomes', 'pax_firm_clauses', 'payroll_lines', 'payroll_months',
     'people', 'person_data_requests',
     'piece_fact_checks', 'pop_runs', 'pops', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings', 'publication_actions', 'publication_readings', 'publications', 'record_versions',
     'residence_declarations', 'signature_envelopes',
-    'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger',
+    'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'team_people', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger', 'vacancies', 'vacancy_criteria', 'vacancy_interviewers',
     'wa_contacts',
     'wa_conversation_events', 'wa_conversations', 'wa_messages', 'wa_numbers', 'wa_optouts', 'wa_templates', 'weekly_digests'
   ],
@@ -1029,7 +1058,7 @@ select is(
     'memberships', 'movements', 'notice_optins', 'notice_stops', 'partner_links', 'passenger_welcomes', 'pax_firm_clauses', 'people', 'piece_fact_checks', 'pop_runs', 'pops', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings',
     'publication_actions', 'publication_readings', 'publications',
     'residence_declarations', 'signature_envelopes',
-    'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger',
+    'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'team_people', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger',
     'wa_contacts', 'wa_conversation_events', 'wa_conversations', 'wa_messages', 'wa_numbers', 'wa_optouts', 'wa_templates'
   ],
   'and of their own firm less than the owner: no audit trail, no history, no invitations, no checkout, no vendor accounts'
@@ -1060,7 +1089,7 @@ select is(
   (select array_agg(table_name order by table_name)
    from pg_temp.firm_rows('b1000000-0000-4000-8000-00000000000b') where visible > 0),
   array[
-    'admin_complaints', 'agenda_digests', 'agenda_preferences', 'ai_runs', 'approvals', 'audit_events', 'bill_reminders', 'billing_operations', 'case_advances', 'case_costs', 'case_document_answers', 'case_documents',
+    'admin_complaints', 'agenda_digests', 'agenda_preferences', 'ai_runs', 'approvals', 'audit_events', 'bill_reminders', 'billing_operations', 'candidate_comments', 'candidate_events', 'candidate_marks', 'candidates', 'case_advances', 'case_costs', 'case_document_answers', 'case_documents',
     'case_draft_citations', 'case_draft_versions', 'case_drafts', 'case_events', 'case_fee_splits', 'case_fees', 'case_forecasts', 'case_interview_answers', 'case_interviews',
     'case_papers', 'case_parties', 'case_statements', 'case_tasks',
     'case_weather', 'cases', 'certificate_inventory', 'chatwoot_room_members', 'chatwoot_rooms', 'civil_court_answers', 'client_consents', 'client_links', 'client_notices', 'client_payment_accounts', 'closing_goals', 'connections',
@@ -1070,11 +1099,11 @@ select is(
     'finance_statement_lines', 'finance_statements', 'firm_area_script_requests', 'firm_area_scripts', 'firm_areas', 'firm_autonomy', 'firm_brands', 'firm_calendars',
     'firm_claim_defaults', 'firm_filing_ways', 'firm_invitations', 'firm_marketing_terms', 'firm_message_texts', 'firm_modules', 'firm_notice_kinds', 'firm_one_work_cost', 'firm_one_work_minutes', 'firm_operations', 'firm_payment_info', 'firm_personalities', 'firm_personality_requests', 'firm_personality_uses', 'firm_settlement_floors', 'firm_signers', 'flight_alerts', 'flight_checks', 'flight_segments', 'free_justice_answers', 'hearing_briefs', 'hearing_contacts', 'hearing_reports', 'hearing_staff_messages', 'hearings', 'import_batches', 'import_rows', 'invoices',
     'issued_documents', 'judgment_paths', 'judgment_sessions', 'lawsuit_amounts', 'lawsuit_facts', 'lawyer_filing_ways', 'lawyer_signature_uses', 'legal_sources', 'marketing_segments', 'memberships',
-    'money_releases', 'money_shares', 'money_statements', 'movements', 'notice_optins', 'notice_stops', 'onboarding_state', 'partner_invitations', 'partner_links', 'passenger_welcomes', 'pax_firm_clauses',
+    'money_releases', 'money_shares', 'money_statements', 'movements', 'notice_optins', 'notice_stops', 'onboarding_state', 'partner_invitations', 'partner_links', 'passenger_welcomes', 'pax_firm_clauses', 'payroll_lines', 'payroll_months',
     'people', 'person_data_requests',
     'piece_fact_checks', 'pop_runs', 'pops', 'proceeding_history_reads', 'proceeding_lawyers', 'proceeding_parties', 'proceeding_tracking', 'proceedings', 'publication_actions', 'publication_readings', 'publications', 'record_versions',
     'residence_declarations', 'signature_envelopes',
-    'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger',
+    'subscriptions', 'support_authorizations', 'task_checklist_items', 'task_columns', 'task_comments', 'task_events', 'tasks', 'team_people', 'template_imports', 'test_chats', 'tracked_legs', 'tracked_trip_documents', 'tracked_trips', 'trip_day_messages', 'usage_alerts', 'usage_ledger', 'vacancies', 'vacancy_criteria', 'vacancy_interviewers',
     'wa_contacts',
     'wa_conversation_events', 'wa_conversations', 'wa_messages', 'wa_numbers', 'wa_optouts', 'wa_templates', 'weekly_digests'
   ],

@@ -47,6 +47,8 @@ import { publicationSweeps } from "@/lib/publications/jobs";
 import { radarSweeps } from "@/lib/radar/sources-work";
 import { signatureSweeps } from "@/lib/signatures/jobs";
 import { popSweeps } from "@/lib/tasks/pops-work";
+import { hiringSweeps } from "@/lib/team/hiring-work";
+import { payrollSweeps, teamSweeps } from "@/lib/team/jobs";
 import { whatsappSweeps } from "@/lib/whatsapp/jobs";
 
 /**
@@ -68,6 +70,11 @@ export const SWEEPS: readonly Sweep[] = [
   ...noticeSweeps,
   ...deadlineSweeps,
   ...popSweeps,
+  // Equipe's upkeep (0322, 0323): the access ended on an exit's day, the documents never kept.
+  ...teamSweeps,
+  ...payrollSweeps,
+  // The résumés ONE reads for the vacancies, and the ones never kept (0324).
+  ...hiringSweeps,
   ...hearingSweeps,
   ...hearingBriefSweeps,
   ...publicationSweeps,
@@ -87,7 +94,6 @@ export const SWEEPS: readonly Sweep[] = [
   ...financeSweeps,
   // The reminders of payment of the firm's bills to receive, in its name (0321).
   ...billReminderSweeps,
-  // The reminders of payment of the firm's bills to receive, in its name (0321).
   ...outcomeSweeps,
   ...amountSweeps,
   // The Radar's public counts (0319): the bar's table of lawyers and the IBGE's population.

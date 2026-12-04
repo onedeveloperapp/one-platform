@@ -441,7 +441,7 @@ function PublicationsScreen({ state, onReadAgain }: { state: PublicationsState; 
           illustration={<IllustrationAccounts />}
           title={t("publications-no-registration-title")}
           description={t("publications-no-registration-body")}
-          action={{ label: t("publications-no-registration-action"), href: "/settings/team" }}
+          action={{ label: t("publications-no-registration-action"), href: "/equipe" }}
         />
       ) : null}
 
@@ -451,7 +451,7 @@ function PublicationsScreen({ state, onReadAgain }: { state: PublicationsState; 
           title={t(off ? "publications-nothing-off-title" : "publications-nothing-title")}
           description={t(nothingKey)}
           action={mayAsk && !asking ? { label: t("publications-capture-now"), onClick: askForReading } : undefined}
-          secondaryAction={teamFixes ? { label: t("publications-first-read-team"), href: "/settings/team" } : undefined}
+          secondaryAction={teamFixes ? { label: t("publications-first-read-team"), href: "/equipe" } : undefined}
         />
       ) : null}
 
@@ -877,7 +877,7 @@ function ReadingCard({
       {/* The team is where a registration is put right: a reading that stopped, one the DJEN refuses, or none at all. */}
       {teamFixes || reading === "none" ? (
         <Box className="-ml-2">
-          <Button component={Link} href="/settings/team" variant="text" color="primary" size="small">
+          <Button component={Link} href="/equipe" variant="text" color="primary" size="small">
             {reading === "none" ? t("publications-no-registration-action") : t("publications-reading-stopped-team")}
           </Button>
         </Box>

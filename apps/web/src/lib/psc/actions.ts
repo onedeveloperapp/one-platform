@@ -46,7 +46,7 @@ export async function declareLawyerCpf(cpf: string): Promise<SignatureActionResu
   const { data, error } = await context.supabase.rpc("declare_lawyer_cpf", { target_cpf: digits });
   if (error) return { ok: false, code: raisedCode(error.message) };
   const answer = (data ?? {}) as { ok?: boolean; code?: string };
-  revalidatePath("/settings/team");
+  revalidatePath("/equipe");
   revalidatePath("/settings/atuacao");
   return answer.ok ? { ok: true, code: String(answer.code) } : { ok: false, code: String(answer.code ?? "failed") };
 }
@@ -129,7 +129,7 @@ export async function endLawyerSignature(connectionId: string): Promise<Signatur
   });
   if (error) return { ok: false, code: raisedCode(error.message) };
   const answer = (data ?? {}) as { ok?: boolean; code?: string };
-  revalidatePath("/settings/team");
+  revalidatePath("/equipe");
   revalidatePath("/settings/atuacao");
   return answer.ok ? { ok: true, code: String(answer.code) } : { ok: false, code: String(answer.code ?? "failed") };
 }

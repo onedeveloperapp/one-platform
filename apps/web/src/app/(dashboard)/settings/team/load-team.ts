@@ -25,6 +25,7 @@ import {
 import { getMemberContext, type MemberContext } from "@/lib/member/context";
 import { pscAvailable } from "@/lib/psc/provider";
 import { authorizationState, cpfMiddleLabel, isSignatureOutcome } from "@/lib/psc/signature";
+import { readTeamPeople } from "@/lib/team/people";
 import { IMPERSONATION_MARKER_COOKIE } from "@flyee/auth";
 import { limitOf } from "@flyee/billing/entitlements";
 
@@ -241,7 +242,12 @@ const toOab = (rows: unknown): OabRegistration[] =>
  * invitations come back only to who manages the firm, and an authorization and its uses only to their lawyer, a
  * partner and who manages the firm (0041).
  */
-export async function loadTeam(signatureOutcome: string | null, backToCase: string | null): Promise<TeamState> {
+export async function loadTeam(
+  signatureOutcome: string | null,
+  backToCase: string | null,
+  /** Read the Time of Equipe too (0322): the bonds, the people without an account, the admissions and exits. */
+  withTime = false,
+): Promise<TeamState> {
   const context = await getMemberContext();
   if (!context) return { kind: "unavailable" };
   if (!context.firm) return { kind: "no-firm" };
@@ -249,7 +255,7 @@ export async function loadTeam(signatureOutcome: string | null, backToCase: stri
   const firm = context.firm;
   const manager = isManager(firm.role);
 
-  const [team, invitations, registrations, certificates, office] = await Promise.all([
+  const [team, invitations, registrations, certificates, office, time, assurance] = await Promise.all([
     context.supabase.rpc("firm_team", { target_org: firm.id }),
     manager
       ? context.supabase
@@ -275,6 +281,13 @@ export async function loadTeam(signatureOutcome: string | null, backToCase: stri
       .order("system"),
     // Where the firm is, as the power of attorney says it (0217): a read that fails leaves the fields empty.
     context.supabase.from("organizations").select(OFFICE_COLUMNS).eq("id", firm.id).maybeSingle(),
+    // The Time (0322): a read that fails leaves its parts saying so, never the whole page.
+    withTime
+      ? context.supabase
+          .rpc("firm_team_people", { target_org: firm.id })
+          .then(({ data, error }) => (error ? null : readTeamPeople(data)))
+      : Promise.resolve(null),
+    context.supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
   ]);
   if (team.error || invitations.error || registrations.error || certificates.error) return { kind: "error" };
 
@@ -343,6 +356,9 @@ export async function loadTeam(signatureOutcome: string | null, backToCase: stri
     filingWays,
     today: new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date()),
     seatCeiling: ceiling > 0 ? ceiling : null,
+    time,
+    factor:
+      assurance.data?.currentLevel === "aal2" ? "ok" : assurance.data?.nextLevel === "aal2" ? "challenge" : "missing",
   };
 }
 

@@ -16,7 +16,6 @@ import NiPlug from "@/icons/nexture/ni-plug";
 import NiPuzzle from "@/icons/nexture/ni-puzzle";
 import NiRobot from "@/icons/nexture/ni-robot";
 import NiUser from "@/icons/nexture/ni-user";
-import NiUsers from "@/icons/nexture/ni-users";
 import NiWallet from "@/icons/nexture/ni-wallet";
 import { canAccess } from "@/lib/firm/menu";
 import { firmSettingsOf } from "@/lib/modules/registry";
@@ -26,7 +25,6 @@ export type SettingsMenuActive =
   | "security"
   | "professional"
   | "firm"
-  | "team"
   | "rules"
   | "autonomy"
   | "messages"
@@ -126,12 +124,6 @@ export default function SettingsMenu({ active }: { active: SettingsMenuActive })
               label={t("settings-firm")}
               icon={<NiBuilding size="medium" />}
               selected={active === "firm"}
-            />
-            <Item
-              href="/settings/team"
-              label={t("settings-team")}
-              icon={<NiUsers size="medium" />}
-              selected={active === "team"}
             />
             <Item
               href="/settings/regras"

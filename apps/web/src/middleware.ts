@@ -59,6 +59,9 @@ const PUBLIC_PREFIXES = [
   // no account, the token in the path is their way in to agree that ONE
   // follows their flights (migration 0070).
   "/acordo/",
+  // A firm's vacancy (migration 0324): whoever applies has no account, the token in the path is the vacancy's
+  // public link, published by the firm.
+  "/vaga/",
   // Endpoints a person reaches from an e-mail, with no account or signed out:
   // each carries its own token (the unsubscribe link, lib/unsubscribe.ts). The
   // trailing slash is part of the rule: `/api/publicity` is not this folder.

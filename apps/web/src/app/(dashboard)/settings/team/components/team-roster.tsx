@@ -28,6 +28,7 @@ import SidePanel from "@/components/product/side-panel";
 import StatusChip from "@/components/product/status-chip";
 import UsageMeter from "@/components/product/usage-meter";
 import NiBinEmpty from "@/icons/nexture/ni-bin-empty";
+import NiBriefcase from "@/icons/nexture/ni-briefcase";
 import NiCrown from "@/icons/nexture/ni-crown";
 import NiEmail from "@/icons/nexture/ni-email";
 import NiKey from "@/icons/nexture/ni-key";
@@ -52,28 +53,46 @@ import {
   FUNCTION_LABEL_KEY,
   ROLE_LABEL_KEY,
 } from "@/lib/firm/roles";
+import { PAY_WAY, type TeamMember } from "@/lib/team/people";
+
+/**
+ * What the Time of Equipe adds to the roster (0322): each account's row of the Time (its bond, job and admission),
+ * who works without an account or was admitted and has not joined yet, and the two acts of who manages the team.
+ */
+export type TimeExtras = {
+  accounts: Map<string, TeamMember>;
+  outside: TeamMember[];
+  manages: boolean;
+  onBond: (member: TeamMember) => void;
+  onExit: (member: TeamMember) => void;
+};
 
 type Pending =
   | { kind: "function"; person: TeamPerson }
   | { kind: "promote"; person: TeamPerson }
   | { kind: "demote"; person: TeamPerson }
   | { kind: "remove"; person: TeamPerson }
-  | { kind: "transfer"; person: TeamPerson };
+  | { kind: "transfer"; person: TeamPerson }
+  | { kind: "bond"; person: TeamPerson }
+  | { kind: "exit"; person: TeamPerson };
 
 /**
  * What the person looking may do to a colleague. It mirrors the rules of
  * migration 0003 so the menu only offers what the database accepts; the
  * database stays the one that decides.
  */
-function actionsFor(me: TeamData["me"], person: TeamPerson): Pending["kind"][] {
+function actionsFor(me: TeamData["me"], person: TeamPerson, time: boolean): Pending["kind"][] {
   const self = person.userId === me.userId;
+  // On the Time the bond is changed beside the function, and a person leaves by an exit registered with its reason.
+  const bond: Pending["kind"][] = time ? ["bond"] : [];
+  const leave: Pending["kind"] = time ? "exit" : "remove";
   if (me.role === "owner") {
-    if (self) return ["function"];
-    return ["function", person.role === "admin" ? "demote" : "promote", "transfer", "remove"];
+    if (self) return ["function", ...bond];
+    return ["function", ...bond, person.role === "admin" ? "demote" : "promote", "transfer", leave];
   }
   if (me.role === "admin") {
-    if (self) return ["function"];
-    return person.role === "member" ? ["function", "remove"] : [];
+    if (self) return ["function", ...bond];
+    return person.role === "member" ? ["function", ...bond, leave] : [];
   }
   return [];
 }
@@ -85,6 +104,8 @@ const ACTION: Record<Pending["kind"], { key: string; icon: ReactNode }> = {
   demote: { key: "team-action-demote", icon: <NiShieldCross size="medium" /> },
   transfer: { key: "team-action-transfer", icon: <NiCrown size="medium" /> },
   remove: { key: "team-action-remove", icon: <NiUserMinus size="medium" /> },
+  bond: { key: "equipe-action-bond", icon: <NiBriefcase size="medium" /> },
+  exit: { key: "equipe-action-exit", icon: <NiUserMinus size="medium" /> },
 };
 
 /** What each view's card says of what it holds. */
@@ -116,6 +137,7 @@ export default function TeamRoster({
   onChanged,
   onInvite,
   onClearSearch,
+  time,
 }: {
   data: TeamData;
   view: TeamView;
@@ -127,6 +149,8 @@ export default function TeamRoster({
   onChanged: () => void;
   onInvite: () => void;
   onClearSearch: () => void;
+  /** The Time of Equipe (0322); none on a page that shows only the accounts. */
+  time?: TimeExtras;
 }) {
   const t = useTranslations("product");
   const { enqueueSnackbar } = useSnackbar();
@@ -140,7 +164,8 @@ export default function TeamRoster({
   const reserved = data.invitations.length;
   const alone = used === 1 && reserved === 0;
   const showsInvitations = view === "convites";
-  const empty = showsInvitations ? invitations.length === 0 : people.length === 0;
+  const outside = !showsInvitations && time && view === "todos" ? time.outside : [];
+  const empty = showsInvitations ? invitations.length === 0 : people.length === 0 && outside.length === 0;
   const emptyKey = view === "sem-fator" ? "team-view-sem-fator-empty" : "team-view-empty";
   const body = VIEW_BODY[view] ?? (manager ? "team-people-body-manager" : "team-people-body");
 
@@ -268,9 +293,25 @@ export default function TeamRoster({
               <PersonRow
                 key={person.userId}
                 person={person}
+                member={time?.accounts.get(person.userId) ?? null}
                 self={person.userId === data.me.userId}
-                actions={actionsFor(data.me, person)}
-                onAction={(kind) => setPending({ kind, person } as Pending)}
+                actions={actionsFor(data.me, person, Boolean(time))}
+                onAction={(kind) => {
+                  const member = time?.accounts.get(person.userId);
+                  if (kind === "bond" && member) return time?.onBond(member);
+                  if (kind === "exit" && member) return time?.onExit(member);
+                  setPending({ kind, person } as Pending);
+                }}
+              />
+            ))}
+            {outside.map((member) => (
+              <OutsideRow
+                key={member.id}
+                member={member}
+                now={now}
+                manages={time?.manages ?? false}
+                onBond={() => time?.onBond(member)}
+                onExit={() => time?.onExit(member)}
               />
             ))}
             {invitations.map((invitation) => (
@@ -393,11 +434,14 @@ export default function TeamRoster({
  */
 function PersonRow({
   person,
+  member,
   self,
   actions,
   onAction,
 }: {
   person: TeamPerson;
+  /** The person's row of the Time (0322), on Equipe. */
+  member: TeamMember | null;
   self: boolean;
   actions: Pending["kind"][];
   onAction: (kind: Pending["kind"]) => void;
@@ -442,7 +486,9 @@ function PersonRow({
             <StatusChip label={t(ROLE_LABEL_KEY[person.role])} tone={person.role === "owner" ? "primary" : "neutral"} />
           )}
           {lacksSecondFactor(person) && <StatusChip label={t("team-no-second-factor")} tone="attention" />}
+          {member ? <BondChip member={member} /> : null}
         </Box>
+        {member ? <TimeLines member={member} /> : null}
         {person.oab.length > 0 && (
           <Typography variant="body2" className="text-text-secondary">
             {person.oab.map((registration) => formatOab(registration)).join(" · ")}
@@ -587,5 +633,113 @@ function FunctionPanel({
         </Alert>
       )}
     </SidePanel>
+  );
+}
+
+/** A person's bond and where the pay goes (0322), or that it is still to be said. */
+function BondChip({ member }: { member: TeamMember }) {
+  const t = useTranslations("product");
+  return member.bond ? (
+    <StatusChip
+      label={t("equipe-bond-chip", {
+        bond: t(`equipe-bond-${member.bond}`),
+        way: t(`equipe-way-${PAY_WAY[member.bond]}`),
+      })}
+      tone="neutral"
+    />
+  ) : (
+    <StatusChip label={t("equipe-bond-missing")} tone="attention" />
+  );
+}
+
+/** The job, the cost centre and how far the admission or the exit is, one line each, only what there is. */
+function TimeLines({ member }: { member: TeamMember }) {
+  const t = useTranslations("product");
+  const facts = [member.jobTitle, member.costCenter?.name].filter(Boolean).join(" · ");
+  const admission = member.admission && member.admission.total > member.admission.done ? member.admission : null;
+  return (
+    <>
+      {facts ? (
+        <Typography variant="body2" className="text-text-secondary">
+          {facts}
+        </Typography>
+      ) : null}
+      {admission ? (
+        <Link href="/tarefas" className="text-text-secondary w-fit text-sm hover:underline">
+          {t("equipe-admission-progress", { done: admission.done, total: admission.total })}
+        </Link>
+      ) : null}
+      {member.leftOn ? (
+        <Typography variant="body2" className="text-text-secondary">
+          {t("equipe-leaves-on", {
+            day: `${member.leftOn.slice(8, 10)}/${member.leftOn.slice(5, 7)}/${member.leftOn.slice(0, 4)}`,
+          })}
+        </Typography>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Who works in the firm without an account in ONE (the reception, for the payroll), or was admitted and has not
+ * joined yet: the name, the address or that there is no account, the bond, the invitation's days and the admission.
+ */
+function OutsideRow({
+  member,
+  now,
+  manages,
+  onBond,
+  onExit,
+}: {
+  member: TeamMember;
+  now: number;
+  manages: boolean;
+  onBond: () => void;
+  onExit: () => void;
+}) {
+  const t = useTranslations("product");
+  const left = member.invitation ? daysLeft(member.invitation.expiresAt, now) : null;
+  return (
+    <Box component="li" className="border-grey-100 flex flex-row items-start gap-3 border-b py-4 last:border-b-0">
+      <Avatar alt="" className="bg-grey-100 text-text-secondary h-10 w-10">
+        {initialOf(member.name)}
+      </Avatar>
+      <Box className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <Box className="flex flex-col items-start">
+          <Typography variant="subtitle2" component="p" className="break-words">
+            {member.name}
+          </Typography>
+          <Typography variant="body2" className="text-text-secondary break-all">
+            {member.email ?? t("equipe-no-account")}
+          </Typography>
+        </Box>
+        <Box className="flex flex-row flex-wrap items-center gap-1.5">
+          {member.invitation?.firmFunction ? (
+            <StatusChip label={t(FUNCTION_LABEL_KEY[member.invitation.firmFunction])} tone="info" />
+          ) : null}
+          <BondChip member={member} />
+          {left !== null ? (
+            <StatusChip
+              tone={left <= 1 ? "attention" : "neutral"}
+              label={left <= 1 ? t("team-invitation-expires-soon") : t("team-invitation-expires", { days: left })}
+            />
+          ) : member.email ? (
+            <StatusChip tone="attention" label={t("equipe-invitation-ended")} />
+          ) : (
+            <StatusChip tone="neutral" label={t("equipe-no-account-chip")} />
+          )}
+        </Box>
+        <TimeLines member={member} />
+      </Box>
+      {manages ? (
+        <QuickActions
+          label={t("team-person-actions", { name: member.name })}
+          actions={[
+            { key: "bond", label: t("equipe-action-bond"), icon: <NiBriefcase size="medium" />, onClick: onBond },
+            { key: "exit", label: t("equipe-action-exit"), icon: <NiUserMinus size="medium" />, onClick: onExit },
+          ]}
+        />
+      ) : null}
+    </Box>
   );
 }

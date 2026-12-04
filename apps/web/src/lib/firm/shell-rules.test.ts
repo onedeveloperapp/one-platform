@@ -108,6 +108,8 @@ describe("the menu by role", () => {
       "tarefas",
       // The firm's people are anybody of the firm's to find (0133); the money is not in them.
       "pessoas",
+      // Equipe, the firm's own people (0322), is anybody of the firm's to read.
+      "equipe",
       // What ONE did is the whole firm's to read (0120 to 0122); the money in it is who decides for the firm's.
       "trabalho-do-one",
       "atendimento",
@@ -122,6 +124,7 @@ describe("the menu by role", () => {
       "casos",
       "tarefas",
       "pessoas",
+      "equipe",
       "controladoria",
       // The firm's numbers are who oversees the firm's (0136).
       "numeros",

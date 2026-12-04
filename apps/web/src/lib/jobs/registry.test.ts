@@ -69,6 +69,7 @@ describe("the platform's sweeps (2026-11-04)", () => {
         "hearing-briefs",
         "hearing-calendar",
         "hearing-results",
+        "hiring-documents",
         "import-sweep",
         "intermediate-pieces",
         "lawsuit-amounts",
@@ -82,6 +83,7 @@ describe("the platform's sweeps (2026-11-04)", () => {
         "pax-readings",
         "pax-retention",
         "pax-unagreed-departures",
+        "payroll-documents",
         "piece-facts",
         "piece-filings",
         "pop-case-openings",
@@ -92,9 +94,12 @@ describe("the platform's sweeps (2026-11-04)", () => {
         "purge-leads",
         "radar-sources",
         "referral-asks",
+        "resume-readings",
         "session-limits",
         "signature-links",
         "signatures",
+        "team-documents",
+        "team-exits",
         "template-imports",
         "trip-day",
         "usage-meter",
@@ -121,6 +126,7 @@ describe("the platform's sweeps (2026-11-04)", () => {
       "newsletter",
       "radar-sources",
       "bill-reminders",
+      "team-exits",
     ]) {
       expect(clockOnly, key).toContain(key);
     }

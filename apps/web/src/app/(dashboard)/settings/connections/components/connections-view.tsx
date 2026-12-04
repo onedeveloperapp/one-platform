@@ -116,7 +116,7 @@ export default function ConnectionsView({ state }: { state: ConnectionsState }) 
               icon={<NiPlug size="large" />}
               title={t("connections-not-manager-title")}
               description={t("connections-not-manager-body")}
-              action={{ label: t("connections-not-manager-action"), href: "/settings/team" }}
+              action={{ label: t("connections-not-manager-action"), href: "/equipe" }}
             />
           </Grid>
         )}

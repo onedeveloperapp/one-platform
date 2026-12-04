@@ -223,7 +223,7 @@ export function filingAttentionItems(
       one.push({
         id: `cloud-signature:${need.userId}:${need.state}`,
         // The person's own authorization is in their practice; a colleague's, in the team.
-        href: own ? "/settings/atuacao#team-cloud-signature" : "/settings/team#team-cloud-signature",
+        href: own ? "/settings/atuacao#team-cloud-signature" : "/equipe#team-cloud-signature",
         tag: { key: "pending-tag-cloud-signature" },
         label: {
           key: own ? OWN_KEY[need.state] : OTHER_KEY[need.state],

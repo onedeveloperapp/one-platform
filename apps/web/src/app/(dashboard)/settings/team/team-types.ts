@@ -4,6 +4,7 @@ import type { FilingWaysData } from "@/lib/filing-ways/ways";
 import type { FirmOffice } from "@/lib/firm/office";
 import type { FirmFunction, InvitableRole, OabRegistration, OrgRole } from "@/lib/firm/roles";
 import type { AuthorizationState, SignatureOutcome } from "@/lib/psc/signature";
+import type { TeamPeopleData } from "@/lib/team/people";
 
 /**
  * What a lawyer declared they sign with in one court system (migration 0026):
@@ -123,6 +124,10 @@ export type TeamData = {
   today: string;
   /** The seats of the plan (`assentos_max`), or null when the plan sets no ceiling. */
   seatCeiling: number | null;
+  /** The Time of Equipe (0322): each person with the bond, the admissions and the exits; null when unread or not asked. */
+  time: TeamPeopleData | null;
+  /** The session's second factor, for what the Time asks it of (an admission, an exit). */
+  factor: SecondFactorState;
 };
 
 /**
