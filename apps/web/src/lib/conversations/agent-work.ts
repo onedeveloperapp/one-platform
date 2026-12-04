@@ -282,7 +282,13 @@ async function say(service: SupabaseClient, held: Held, body: string): Promise<v
   if (answer.ok) await send(service, answer.message_id);
 }
 
-async function callPerson(service: SupabaseClient, held: Held, reason: string): Promise<void> {
+async function callPerson(
+  service: SupabaseClient,
+  held: Held,
+  reason: string,
+  /** Who else is told beside who attends: the lawyers of the client's cases, whom the conversation said were warned. */
+  also: readonly string[] = [],
+): Promise<void> {
   const answer = await rpc(service, "call_person", {
     target_conversation: held.conversationId,
     target_claim: held.claim,
@@ -293,7 +299,7 @@ async function callPerson(service: SupabaseClient, held: Held, reason: string): 
   if (answer.ok) {
     const tell = async () => {
       const { tellPersonCalled } = await import("@/lib/whatsapp/team-notices");
-      await tellPersonCalled(service, held.conversationId, reason);
+      await tellPersonCalled(service, held.conversationId, reason, also);
     };
     if (!soon("person-called-notice", tell)) await tell().catch(() => undefined);
   }
@@ -2531,6 +2537,7 @@ async function takeTurn(service: SupabaseClient, held: Held, report: TurnReport)
               await say(service, held, await wordsOf(service, context.orgId, "called_person", calledMessage)).catch(
                 () => undefined,
               );
+            // The conversation says the case's lawyer was warned (0342): the lawyer of each of the client's cases is.
             await callPerson(
               service,
               held,
@@ -2538,6 +2545,7 @@ async function takeTurn(service: SupabaseClient, held: Held, report: TurnReport)
                 (answer?.intent === "parar"
                   ? "O passageiro pediu para não receber mais mensagens."
                   : "O ONE não entendeu o que responder."),
+              (context.courses ?? []).flatMap((course) => (course.lawyer ? [course.lawyer] : [])),
             );
             report.called += 1;
           }

@@ -69,9 +69,14 @@ async function attendants(service: SupabaseClient, orgId: string): Promise<strin
 
 /**
  * ONE called a person of the firm to a conversation it could not go on with alone (0048): who attends is told, on the
- * bell and in their browser. Never throws.
+ * bell and in their browser, and whoever else the call names (the lawyer of the client's case, 0343). Never throws.
  */
-export async function tellPersonCalled(service: SupabaseClient, conversationId: string, reason: string): Promise<void> {
+export async function tellPersonCalled(
+  service: SupabaseClient,
+  conversationId: string,
+  reason: string,
+  also: readonly string[] = [],
+): Promise<void> {
   try {
     const { data } = await service.from("wa_conversations").select("org_id").eq("id", conversationId).maybeSingle();
     const orgId = (data as { org_id?: string } | null)?.org_id;
@@ -80,7 +85,7 @@ export async function tellPersonCalled(service: SupabaseClient, conversationId: 
       attendants(service, orgId),
       conversationContactName(service, conversationId),
     ]);
-    await tellTeam(people, (copy) => copy.personCalled(contact ?? "", reason), {
+    await tellTeam([...people, ...also], (copy) => copy.personCalled(contact ?? "", reason), {
       ...conversationNotice(conversationId),
       bell: true,
     });

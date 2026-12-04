@@ -8,6 +8,7 @@ import {
   hoursSummary,
   type HoursWords,
   MOST_SPANS_A_DAY,
+  nextSpan,
   spansToSave,
 } from "./meeting-hours";
 import { useRouter } from "next/navigation";
@@ -44,9 +45,10 @@ const SAVE_ERROR_KEY: Record<string, string> = {
 };
 
 /** What a day typed wrong says. */
-const DAY_PROBLEM_KEY: Record<"order" | "overlap", string> = {
+const DAY_PROBLEM_KEY: Record<"order" | "overlap" | "short", string> = {
   order: "attendant-hours-error-hours",
   overlap: "attendant-hours-error-overlap",
+  short: "attendant-hours-error-short",
 };
 
 const initialsOf = (name: string) =>
@@ -210,11 +212,11 @@ function HoursPanel({
   const change = (weekday: number, spans: DayEdit["spans"]) =>
     setWeek((current) => current.map((day) => (day.weekday === weekday ? { ...day, spans } : day)));
 
-  const wrong = week.find((day) => dayProblem(day) !== null);
+  const wrong = week.find((day) => dayProblem(day, minutes) !== null);
 
   const submit = async () => {
     if (wrong) {
-      setProblem(DAY_PROBLEM_KEY[dayProblem(wrong) ?? "order"]);
+      setProblem(DAY_PROBLEM_KEY[dayProblem(wrong, minutes) ?? "order"]);
       return;
     }
     setBusy(true);
@@ -270,7 +272,8 @@ function HoursPanel({
         <Box className="flex flex-col gap-4">
           {week.map((day) => {
             const dayName = t(`attendant-day-${day.weekday}`);
-            const bad = dayProblem(day);
+            const bad = dayProblem(day, minutes);
+            const more = nextSpan(day.spans, minutes);
             return (
               <Box
                 key={day.weekday}
@@ -349,12 +352,9 @@ function HoursPanel({
                       variant="text"
                       size="small"
                       startIcon={<NiPlus size="small" />}
+                      disabled={!more}
                       onClick={() => {
-                        const last = day.spans[day.spans.length - 1];
-                        change(day.weekday, [
-                          ...day.spans,
-                          { from: last.to, to: last.to < "18:00" ? "18:00" : "20:00" },
-                        ]);
+                        if (more) change(day.weekday, [...day.spans, more]);
                       }}
                     >
                       {t("attendant-hours-add-span")}

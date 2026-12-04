@@ -62,5 +62,10 @@ describe("the Atendente page's test phone", () => {
     });
     expect(clientNote({ ...base, called: true }).key).toBe("attendant-test-read-client-person");
     expect(clientNote({ ...base, answered: true, flagged: true }).key).toBe("attendant-test-read-client-flagged");
+    expect(clientNote({ ...base, answered: true, held: true })).toEqual({
+      key: "attendant-test-read-client-held",
+      values: { seq: "41" },
+    });
+    expect(clientNote({ ...base, called: true, held: true }).key).toBe("attendant-test-read-client-person");
   });
 });

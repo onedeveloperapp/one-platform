@@ -118,9 +118,12 @@ export function clientNote(input: {
   called: boolean;
   lawyer: string | null;
   flagged: boolean;
+  /** The firm keeps ONE's answers to a person for a look first: in a real conversation this one would wait for it. */
+  held?: boolean;
 }): TestNote {
   const seq = String(input.seq);
   if (input.flagged) return { key: "attendant-test-read-client-flagged", values: { seq } };
+  if (input.held && input.answered && !input.called) return { key: "attendant-test-read-client-held", values: { seq } };
   if (input.called)
     return input.lawyer
       ? { key: "attendant-test-read-client-lawyer", values: { seq, lawyer: input.lawyer } }

@@ -5,6 +5,7 @@ import {
   caseStepsMessage,
   cleanReply,
   declinedMessage,
+  EXPLAINED_MOVEMENT,
   fileLine,
   fileRole,
   filesMessage,
@@ -167,6 +168,42 @@ describe("ONE in a conversation", () => {
     };
     expect(told.atendente).toBe("Clara");
     expect(told.casos[0].o_que_o_link_mostra).toEqual({ etapa: "a ação foi protocolada", processos: [] });
+  });
+  it("tells a movement the lawyer explains only as such, by the code's rule, and keeps who the case's lawyer is", () => {
+    const [course] = caseCoursesOf({
+      ok: true,
+      cases: [
+        {
+          numero: 41,
+          responsavel: "user-lawyer",
+          o_que_o_link_mostra: {
+            etapa: "a ação foi protocolada",
+            processos: [
+              {
+                numero: "0000001-00.2099.8.09.0001",
+                movimentacoes: [
+                  { dia: "02/12/2026", titulo: "Acórdão" },
+                  { dia: "01/12/2026", titulo: "Deferida a liminar" },
+                  { dia: "30/11/2026", titulo: "Conclusos para sentença" },
+                  { dia: "29/11/2026", titulo: "Expedição de citação" },
+                  { dia: "28/11/2026", titulo: "  " },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(course.lawyer).toBe("user-lawyer");
+    const [lawsuit] = course.facts.processos as { movimentacoes: { o_que: string; decisao: boolean }[] }[];
+    expect(lawsuit.movimentacoes).toEqual([
+      { dia: "02/12/2026", o_que: EXPLAINED_MOVEMENT, decisao: true },
+      { dia: "01/12/2026", o_que: EXPLAINED_MOVEMENT, decisao: true },
+      { dia: "30/11/2026", o_que: "Conclusos para sentença", decisao: false },
+      { dia: "29/11/2026", o_que: "Expedição de citação", decisao: false },
+    ]);
+    expect(JSON.stringify(course.facts)).not.toContain("titulo");
+    expect(caseCoursesOf({ ok: true, cases: [{ numero: 7, o_que_o_link_mostra: {} }] })[0].lawyer).toBeNull();
   });
   it("reads what paper a file is, and a file the backend could not bring is one it says it did not receive", () => {
     expect(paperOf({ tipo: "boarding_pass", nome: "  RAFAEL   TESTE " })).toEqual({

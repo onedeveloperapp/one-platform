@@ -356,7 +356,8 @@ function Ready({
           >
             {state.name ? state.name[0]?.toUpperCase() : <NiRobot size="medium" />}
           </Box>
-          <Box className="flex min-w-0 flex-1 flex-col">
+          {/* The name keeps its room on a phone: the facts go to a line of their own below it. */}
+          <Box className="flex min-w-48 flex-1 flex-col">
             <Typography id="attendant-who" variant="h6" component="h2" className="mb-0">
               {state.name ?? t("attendant-nameless")}
             </Typography>
@@ -364,7 +365,7 @@ function Ready({
               {t("attendant-who", { firm: state.firm })}
             </Typography>
           </Box>
-          <Box className="flex flex-col gap-0.5 sm:items-end">
+          <Box className="flex w-full flex-col gap-0.5 sm:w-auto sm:items-end">
             <Typography variant="body2">
               {state.number ? t("attendant-number", { number: state.number }) : t("attendant-no-number")}
             </Typography>

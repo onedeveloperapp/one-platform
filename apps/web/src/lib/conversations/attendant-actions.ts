@@ -83,15 +83,17 @@ export async function removeColleague(id: string): Promise<AttendantResult> {
   return call("remove_firm_colleague", (orgId) => ({ target_org: orgId, target_colleague: id }));
 }
 
-/** A colleague one place up or down the firm's list. */
-export async function moveColleague(id: string, direction: "up" | "down"): Promise<AttendantResult> {
+/** A colleague one place up or down the list of an area (0343), as the page draws one list per area. */
+export async function moveColleague(id: string, direction: "up" | "down", area: string): Promise<AttendantResult> {
   if (!/^[0-9a-f-]{36}$/i.test(id) || (direction !== "up" && direction !== "down")) {
     return { ok: false, code: "not_found" };
   }
+  if (typeof area !== "string" || !/^[a-z0-9_-]{1,60}$/.test(area)) return { ok: false, code: "not_found" };
   return call("move_firm_colleague", (orgId) => ({
     target_org: orgId,
     target_colleague: id,
     target_direction: direction,
+    target_area: area,
   }));
 }
 
@@ -117,7 +119,8 @@ export async function setMeetingHours(
 
 /**
  * The test phone: what the attendant would answer the person's last line, somebody new (`who` "new") or a client of a
- * case (its id). Only for who manages the attendant, never in a support visit. Writes nothing but the AI's record.
+ * case (its id). Only for who manages the attendant, with the second factor, never in a support visit, and within the
+ * firm's runs of the hour (`attendant_test_gate`, 0343): it spends the firm's AI. Writes nothing but the AI's record.
  */
 export async function testAttendant(input: {
   who: string;
@@ -132,8 +135,10 @@ export async function testAttendant(input: {
     const long = Array.isArray(input.lines) && input.lines.length > MOST_TEST_LINES;
     return { ok: false, code: long ? "too_long" : "invalid" };
   }
-  const manages = await context.supabase.rpc("manages_attendant", { target_org: context.firm.id });
-  if (manages.error || manages.data !== true) return { ok: false, code: "not_authorized" };
+  const gate = await context.supabase.rpc("attendant_test_gate", { target_org: context.firm.id });
+  if (gate.error) return { ok: false, code: refused(gate.error.message) };
+  const open = (gate.data ?? {}) as { ok?: boolean; code?: string };
+  if (open.ok !== true) return { ok: false, code: typeof open.code === "string" ? open.code : "failed" };
   const orgId = context.firm.id;
   const service = createServiceClient();
   const { data: named } = await service.from("firm_attendants").select("name").eq("org_id", orgId).maybeSingle();

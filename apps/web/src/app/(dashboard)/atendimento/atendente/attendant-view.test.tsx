@@ -136,6 +136,51 @@ describe("the Atendente page", () => {
     expect(screen.getByText("Sem colega em Criminal: o ONE diz que o escritório não atende.")).toBeTruthy();
   });
 
+  it("keeps a colleague of an area the firm attends now, said as no longer referred, and moves within an area", async () => {
+    const tiago = {
+      id: "c-2",
+      name: "Tiago Moreira",
+      oab: "OAB/DF 99.202",
+      oabUf: "DF",
+      oabNumber: "99202",
+      city: "Brasília",
+      phone: null,
+      email: "tiago@exemplo.invalid",
+      areas: ["familia", "trabalhista"],
+      referrals: 0,
+    };
+    const base = ready();
+    const colleagues = base.kind === "ready" ? [...(base.colleagues ?? []), tiago] : [];
+    render(
+      <Screen
+        state={ready({
+          colleagues,
+          areaNames: { criminal: "Criminal", familia: "Família", trabalhista: "Trabalhista" },
+        })}
+        tab="areas"
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Trabalhista" })).toBeTruthy();
+    expect(
+      screen.getByText("O escritório atende Trabalhista agora: o ONE não indica estes colegas para ela."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Incluir colega" })).toBeTruthy();
+
+    actions.moveColleague.mockResolvedValue({ ok: true });
+    fireEvent.click(screen.getAllByRole("button", { name: "Ações de Tiago Moreira" })[0]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: /Subir/ }));
+    });
+    expect(actions.moveColleague).toHaveBeenCalledWith("c-2", "up", "familia");
+  });
+
+  it("says the areas could not be read, never that there are none", () => {
+    render(<Screen state={ready({ referable: null })} tab="areas" />);
+    expect(screen.getByText(/Não foi possível ler as áreas que o escritório atende agora/)).toBeTruthy();
+    expect(screen.getByText("Renata Lins")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Incluir colega" }).hasAttribute("disabled")).toBe(true);
+  });
+
   it("says each lawyer's week in one line, and who receives no meeting", () => {
     render(<Screen state={ready()} tab="horarios" />);
     expect(screen.getByText("Sociedade · seg, qua e sex, das 14h às 18h · reunião de 30 min")).toBeTruthy();

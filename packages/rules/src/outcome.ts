@@ -144,6 +144,35 @@ export function movementFact(title: string, detail: string | null = null): Movem
   return null;
 }
 
+export const MOVEMENT_RULE = "movimento-advogado-v1";
+
+/**
+ * Words of a movement that tell of what the case's lawyer explains to the client: a decision of any kind (a judgment, a
+ * decision on an urgent request, an appeal and its result, a settlement), the lawsuit's end, and the money (a deposit, a
+ * release, a seizure). On the folded title, so "Acórdão", "Deferida a liminar" and "Dado provimento" are read as
+ * "acordao", "deferida a liminar" and "dado provimento".
+ */
+const EXPLAINED =
+  /senten|julg|\b(im)?procedent|acord|homolog|decis|decid|recurs|condena|extin|transit|\bprovi(mento|do|da)\b|tutela|liminar|\b(in)?defer|embargo|acolh|rejeit|arquiv|alvara|levantamento|deposito|bloquei|penhor|sisbajud|bacenjud|\brpv\b|precatorio|pagamento/;
+
+/** Words of a movement that only say the lawsuit waits for a decision ("Conclusos para sentença"): no decision yet. */
+const AWAITS_DECISION =
+  /^(autos )?conclus|^concluso|^(remetidos|enviados) (os autos )?(a|ao|para) (conclusao|julgamento)/;
+
+/**
+ * Whether a movement's title tells of what the case's lawyer explains (`movimento-advogado-v1`): ONE never tells a client
+ * of a judgment, a decision or the money of their lawsuit by itself, so the conversation says such a movement only as
+ * "a decision the lawyer explains" and calls the lawyer. A title that only says the lawsuit went to the judge for a
+ * decision is said in its words. When in doubt the rule masks: a court's routine words named in the list above are
+ * said to the client by the lawyer.
+ */
+export function lawyerExplains(title: string): boolean {
+  const words = plain(decodeEntities(title));
+  if (!words) return false;
+  if (AWAITS_DECISION.test(words)) return false;
+  return EXPLAINED.test(words);
+}
+
 /**
  * Whether a publication's words certify that the judgment became final: the court's certificate, published apart from
  * the judgment and triaged as anything but the judgment ("Certifico que a sentença transitou em julgado em ..."). A

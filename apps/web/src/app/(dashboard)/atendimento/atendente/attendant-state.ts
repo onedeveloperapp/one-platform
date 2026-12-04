@@ -77,7 +77,8 @@ export type AttendantState =
       personality: PersonalityState | null;
       areaScripts: AreaScriptsState | null;
       colleagues: AttendantColleague[] | null;
-      referable: { key: string; name: string }[];
+      /** The areas the firm does not attend, which ONE refers; null when they could not be read. */
+      referable: { key: string; name: string }[] | null;
       areaNames: Record<string, string>;
       referrals: AttendantReferral[] | null;
       messages: FirmMessages["messages"] | null;
@@ -119,6 +120,7 @@ export async function loadAttendant(): Promise<AttendantState> {
     referable,
     lawAreas,
     referrals,
+    referralCounts,
     messages,
     autonomy,
     team,
@@ -149,7 +151,9 @@ export async function loadAttendant(): Promise<AttendantState> {
       .select("id, created_at, law_area, colleague_id, colleague_name, chosen_by, conversation_id")
       .eq("org_id", org)
       .order("created_at", { ascending: false })
-      .limit(500),
+      .order("id", { ascending: false })
+      .limit(5),
+    db.rpc("firm_colleague_referrals", { target_org: org }),
     readFirmMessages().catch(() => null),
     db.rpc("firm_autonomy", { target_org: org }),
     db.rpc("firm_team", { target_org: org }),
@@ -166,7 +170,7 @@ export async function loadAttendant(): Promise<AttendantState> {
     ((lawAreas.data ?? []) as { key: string; name: string }[]).map((area) => [area.key, area.name]),
   );
 
-  // Colleagues, each with its areas and how many times ONE referred them.
+  // Colleagues, each with its areas and how many times ONE referred them, counted whole in the database (0343).
   const referralRows = (referrals.error ? [] : (referrals.data ?? [])) as {
     id: string;
     created_at: string;
@@ -176,14 +180,18 @@ export async function loadAttendant(): Promise<AttendantState> {
     chosen_by: string;
     conversation_id: string | null;
   }[];
-  const counted = new Map<string, number>();
-  for (const row of referralRows) counted.set(row.colleague_id, (counted.get(row.colleague_id) ?? 0) + 1);
+  const counted = new Map(
+    ((referralCounts.data ?? []) as { colleague_id: string; referrals: number | string }[]).map((row) => [
+      row.colleague_id,
+      Number(row.referrals) || 0,
+    ]),
+  );
   const areasOf = new Map<string, string[]>();
   for (const row of (colleagueAreas.data ?? []) as { colleague_id: string; law_area: string }[]) {
     areasOf.set(row.colleague_id, [...(areasOf.get(row.colleague_id) ?? []), row.law_area]);
   }
   const colleagueList: AttendantColleague[] | null =
-    colleagues.error || colleagueAreas.error
+    colleagues.error || colleagueAreas.error || referralCounts.error
       ? null
       : (
           (colleagues.data ?? []) as {
@@ -209,7 +217,7 @@ export async function loadAttendant(): Promise<AttendantState> {
         }));
 
   // The last referrals, with who was referred by the name of their conversation.
-  const latest = referralRows.slice(0, 5);
+  const latest = referralRows;
   const conversationIds = latest.map((row) => row.conversation_id).filter((id): id is string => Boolean(id));
   const contacts = conversationIds.length
     ? await db.from("wa_conversations").select("id, contact_name, saved_name").in("id", conversationIds)
@@ -282,7 +290,7 @@ export async function loadAttendant(): Promise<AttendantState> {
     personality,
     areaScripts,
     colleagues: colleagueList,
-    referable: referable.error ? [] : ((referable.data ?? []) as { key: string; name: string }[]),
+    referable: referable.error ? null : ((referable.data ?? []) as { key: string; name: string }[]),
     areaNames,
     referrals: referrals.error
       ? null

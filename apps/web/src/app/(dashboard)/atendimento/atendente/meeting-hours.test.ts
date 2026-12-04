@@ -1,4 +1,12 @@
-import { clockWords, dayProblem, editorWeek, hoursSummary, type HoursWords, spansToSave } from "./meeting-hours";
+import {
+  clockWords,
+  dayProblem,
+  editorWeek,
+  hoursSummary,
+  type HoursWords,
+  nextSpan,
+  spansToSave,
+} from "./meeting-hours";
 import { describe, expect, it } from "vitest";
 
 const SHORT = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -44,6 +52,26 @@ describe("a lawyer's hours for meetings", () => {
     expect(plain.find((day) => day.weekday === 5)?.spans).toEqual([{ from: "08:00", to: "18:00" }]);
     expect(plain.find((day) => day.weekday === 6)?.spans).toEqual([]);
     expect(spansToSave(plain)).toHaveLength(5);
+
+    // A lawyer whose hours have a Sunday keeps it in the editor, and saving sends it back.
+    const sunday = editorWeek([{ weekday: 0, from: "09:00", to: "12:00" }], null);
+    expect(sunday.map((day) => day.weekday)).toEqual([1, 2, 3, 4, 5, 6, 0]);
+    expect(spansToSave(sunday)).toEqual([{ dia: 0, de: "09:00", ate: "12:00" }]);
+  });
+
+  it("adds a span from the end of the day's latest, and none when the day has no room for a meeting", () => {
+    expect(nextSpan([{ from: "08:00", to: "12:00" }], 30)).toEqual({ from: "12:00", to: "14:00" });
+    expect(
+      nextSpan(
+        [
+          { from: "14:00", to: "18:00" },
+          { from: "08:00", to: "12:00" },
+        ],
+        30,
+      ),
+    ).toEqual({ from: "18:00", to: "20:00" });
+    expect(nextSpan([{ from: "08:00", to: "22:30" }], 30)).toEqual({ from: "22:30", to: "23:59" });
+    expect(nextSpan([{ from: "08:00", to: "23:45" }], 30)).toBeNull();
   });
 
   it("says a day typed wrong before it goes", () => {
@@ -58,5 +86,7 @@ describe("a lawyer's hours for meetings", () => {
       }),
     ).toBe("overlap");
     expect(dayProblem({ weekday: 1, spans: [{ from: "08:00", to: "12:00" }] })).toBeNull();
+    expect(dayProblem({ weekday: 1, spans: [{ from: "08:00", to: "08:20" }] }, 30)).toBe("short");
+    expect(dayProblem({ weekday: 1, spans: [{ from: "08:00", to: "08:30" }] }, 30)).toBeNull();
   });
 });

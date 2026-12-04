@@ -7,6 +7,7 @@ import {
   calledMessage,
   cleanReply,
   CONVERSATION_TASK,
+  courseForModel,
   modelAnswerOf,
   type TurnMessage,
 } from "@/lib/conversations/agent";
@@ -191,7 +192,8 @@ export function testCaseOf(raw: unknown): TestCase | null {
     seq,
     status: typeof row.etapa === "string" ? row.etapa : "",
     client: typeof row.cliente === "string" ? row.cliente : "",
-    facts: facts as Record<string, unknown>,
+    // As the conversation reads it: a movement the case's lawyer explains is said only as such (0343).
+    facts: courseForModel(facts as Record<string, unknown>),
   };
 }
 
@@ -248,7 +250,14 @@ export async function simulateClient(
     typeof testCase.facts.advogado === "string" && testCase.facts.advogado ? testCase.facts.advogado : null;
   return {
     reply,
-    note: clientNote({ seq: testCase.seq, answered: Boolean(drafted) && !flagged, called, lawyer, flagged }),
+    note: clientNote({
+      seq: testCase.seq,
+      answered: Boolean(drafted) && !flagged,
+      called,
+      lawyer,
+      flagged,
+      held: Boolean(run.approvalId),
+    }),
     state: { greeted: false, asked: null, presented: true, team: false, triage: false },
   };
 }

@@ -28,6 +28,8 @@ const FAILED_KEY: Record<string, string> = {
   not_authorized: "attendant-test-error-not-authorized",
   not_allowed_in_support_session: "attendant-test-error-support",
   not_found: "attendant-test-error-not-found",
+  second_factor_required: "attendant-test-error-second-factor",
+  too_many: "attendant-test-error-too-many",
 };
 
 /** Who said a line, for a screen reader. */

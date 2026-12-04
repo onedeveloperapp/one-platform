@@ -65,7 +65,8 @@ const SAVE_ERROR_KEY: Record<string, string> = {
 /**
  * The colleagues the firm refers for the areas it does not attend (migration 0340, M7's item D), grouped by area, each
  * with how many times ONE referred them; the areas with nobody said in one line; the rule of the choice; and the
- * last referrals. Who manages the attendant registers, changes, orders and stops referring a colleague.
+ * last referrals. Who manages the attendant registers, changes, orders and stops referring a colleague. A colleague of
+ * an area the firm now attends stays listed under it, said as no longer referred there (0343): they were not lost.
  */
 export default function ColleaguesSection({
   colleagues,
@@ -75,7 +76,7 @@ export default function ColleaguesSection({
   editable,
 }: {
   colleagues: AttendantColleague[] | null;
-  referable: { key: string; name: string }[];
+  referable: { key: string; name: string }[] | null;
   areaNames: Record<string, string>;
   referrals: AttendantReferral[] | null;
   editable: boolean;
@@ -87,10 +88,10 @@ export default function ColleaguesSection({
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const move = async (colleague: AttendantColleague, direction: "up" | "down") => {
+  const move = async (colleague: AttendantColleague, direction: "up" | "down", area: string) => {
     setBusy(true);
     setProblem(null);
-    const done = await moveColleague(colleague.id, direction).catch(() => null);
+    const done = await moveColleague(colleague.id, direction, area).catch(() => null);
     setBusy(false);
     if (!done?.ok) setProblem(SAVE_ERROR_KEY[done?.code ?? ""] ?? "attendant-colleague-error");
     else router.refresh();
@@ -103,18 +104,29 @@ export default function ColleaguesSection({
       color="grey"
       startIcon={<NiPlus size="small" />}
       onClick={() => setEditing("new")}
-      disabled={referable.length === 0}
+      disabled={!referable || referable.length === 0}
     >
       {t("attendant-colleague-add")}
     </Button>
   ) : undefined;
 
-  // The areas the firm does not attend, each with its colleagues in the firm's order.
+  // The areas the firm does not attend, each with its colleagues in the firm's order; then any area a colleague has
+  // that the firm attends now (or, when those areas could not be read, every area of a colleague), so nobody is lost.
   const nameOf = (key: string) => areaNames[key] ?? key;
-  const groups = referable
-    .map((area) => ({ area, list: (colleagues ?? []).filter((colleague) => colleague.areas.includes(area.key)) }))
+  const referableKeys = new Set((referable ?? []).map((area) => area.key));
+  const otherKeys = [...new Set((colleagues ?? []).flatMap((colleague) => colleague.areas))].filter(
+    (key) => !referableKeys.has(key),
+  );
+  const groups = [
+    ...(referable ?? []).map((area) => ({ area, referred: true })),
+    ...otherKeys.map((key) => ({ area: { key, name: nameOf(key) }, referred: referable === null })),
+  ]
+    .map((group) => ({
+      ...group,
+      list: (colleagues ?? []).filter((colleague) => colleague.areas.includes(group.area.key)),
+    }))
     .filter((group) => group.list.length > 0);
-  const nobody = referable.filter((area) => !groups.some((group) => group.area.key === area.key));
+  const nobody = (referable ?? []).filter((area) => !groups.some((group) => group.area.key === area.key));
 
   return (
     <Box className="flex flex-col gap-3">
@@ -128,6 +140,11 @@ export default function ColleaguesSection({
       {problem ? (
         <Alert severity="error" className="neutral bg-background-paper/60!" onClose={() => setProblem(null)}>
           {t(problem)}
+        </Alert>
+      ) : null}
+      {referable === null && colleagues !== null ? (
+        <Alert severity="error" className="neutral bg-background-paper/60!">
+          {t("attendant-referable-error")}
         </Alert>
       ) : null}
       {colleagues === null ? (
@@ -145,7 +162,7 @@ export default function ColleaguesSection({
               title={t("attendant-colleagues-empty-title")}
               description={t("attendant-colleagues-empty-body")}
               action={
-                editable && referable.length > 0
+                editable && referable && referable.length > 0
                   ? { label: t("attendant-colleague-add"), onClick: () => setEditing("new") }
                   : undefined
               }
@@ -155,7 +172,7 @@ export default function ColleaguesSection({
       ) : (
         <Card>
           <CardContent className="flex flex-col gap-4">
-            {groups.map(({ area, list }) => (
+            {groups.map(({ area, list, referred }) => (
               <Box
                 key={area.key}
                 component="section"
@@ -165,6 +182,9 @@ export default function ColleaguesSection({
                 <Typography id={`colleagues-${area.key}`} variant="subtitle2" component="h3" className="mb-0">
                   {area.name}
                 </Typography>
+                {referred ? null : (
+                  <StateLine tone="info">{t("attendant-colleagues-attended", { area: area.name })}</StateLine>
+                )}
                 {list.map((colleague, index) => (
                   <StateLine
                     key={colleague.id}
@@ -182,25 +202,25 @@ export default function ColleaguesSection({
                               icon: <NiPen size="small" />,
                               onClick: () => setEditing(colleague),
                             },
-                            ...(index > 0
+                            ...(referred && index > 0
                               ? [
                                   {
                                     key: "up",
                                     label: t("attendant-colleague-up"),
                                     icon: <NiArrowUp size="small" />,
                                     disabled: busy,
-                                    onClick: () => void move(colleague, "up"),
+                                    onClick: () => void move(colleague, "up", area.key),
                                   },
                                 ]
                               : []),
-                            ...(index < list.length - 1
+                            ...(referred && index < list.length - 1
                               ? [
                                   {
                                     key: "down",
                                     label: t("attendant-colleague-down"),
                                     icon: <NiArrowDown size="small" />,
                                     disabled: busy,
-                                    onClick: () => void move(colleague, "down"),
+                                    onClick: () => void move(colleague, "down", area.key),
                                   },
                                 ]
                               : []),
@@ -290,7 +310,7 @@ export default function ColleaguesSection({
       {editing ? (
         <ColleaguePanel
           colleague={editing === "new" ? null : editing}
-          referable={referable}
+          referable={referable ?? []}
           nameOf={nameOf}
           onClose={() => setEditing(null)}
           onSaved={() => {

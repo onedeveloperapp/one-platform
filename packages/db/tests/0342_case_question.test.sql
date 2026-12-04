@@ -5,8 +5,8 @@ select plan(16);
 -- ============================================================
 -- "Como está o meu processo?" (0342). The worker that holds a conversation's turn reads, for the person whose phone
 -- is the conversation's, what their own link shows of each open case: the stage in words, the case's lawyer, the
--- lawsuit's court and day of filing, the next hearing, the last movements, a decision given only as a decision the
--- lawyer explains. A number of no client reads nothing; firm B's conversation with the same number reads only firm
+-- lawsuit's court and day of filing, the next hearing, the last movements in their words (since 0343 the code says
+-- which the lawyer explains). A number of no client reads nothing; firm B's conversation with the same number reads only firm
 -- B's case; nobody but the backend reads it, and only for the turn it holds. The conversation's instructions in
 -- force read the facts, in the module's version published with them.
 --
@@ -105,12 +105,14 @@ select is((select payload #>> '{proxima_audiencia,tipo}' from res where name = '
   'the next hearing, in words');
 select is((select payload #>> '{proxima_audiencia,quando}' from res where name = 'lawsuit'),
   to_char(current_date + 6, 'DD/MM/YYYY') || ' às 14:00', 'on its day and hour');
-select is((select payload #>> '{movimentacoes,1,o_que}' from res where name = 'lawsuit'), 'Processo Distribuído',
+select is((select payload #>> '{movimentacoes,1,titulo}' from res where name = 'lawsuit'), 'Processo Distribuído',
   'a movement as the court wrote it');
-select is((select payload #>> '{movimentacoes,0,o_que}' from res where name = 'lawsuit'),
-  'Uma decisão no processo, que o advogado do caso explica', 'a judgment only as a decision the lawyer explains');
-select ok(strpos((select payload::text from res where name = 'course'), 'Procedência') = 0,
-  'and never its words: ONE never tells a client of a judgment by itself');
+-- Since 0343 the code says which movement the lawyer explains (movimento-advogado-v1 of @flyee/rules/outcome), before
+-- the model reads it: the database gives each in its words, as the client's link shows them.
+select is((select payload #>> '{movimentacoes,0,titulo}' from res where name = 'lawsuit'),
+  'Sentença de Procedência Parcial', 'a judgment in its words, which the code tells only as a decision the lawyer explains');
+select ok(not ((select payload from res where name = 'lawsuit') ? 'vara'),
+  'never the unit, which the link does not show (0343)');
 
 -- ---------- Nobody else's ----------
 

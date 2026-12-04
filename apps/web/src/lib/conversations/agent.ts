@@ -1,5 +1,6 @@
 import { firstNameOf } from "@/lib/cases/cases";
 import { maskIdentifiers } from "@/lib/cases/drafts";
+import { lawyerExplains } from "@flyee/rules/outcome";
 
 /**
  * ONE in a conversation of the firm's WhatsApp (migration 0048): the pure
@@ -218,8 +219,49 @@ export type TurnContext = {
   courses?: CaseCourse[];
 };
 
-/** What a client's link shows of one of their cases (0342), by the case's number, as the database words it. */
-export type CaseCourse = { seq: number; facts: Record<string, unknown> };
+/**
+ * What a client's link shows of one of their cases (0342, 0343), by the case's number, as the model reads it
+ * (`courseForModel`); and who the case's lawyer is, told when ONE calls a person. The lawyer never goes to the model
+ * but by name, in the facts.
+ */
+export type CaseCourse = { seq: number; facts: Record<string, unknown>; lawyer: string | null };
+
+/** How the model is told a movement the case's lawyer explains (`movimento-advogado-v1`), never in its words. */
+export const EXPLAINED_MOVEMENT = "Uma decisão no processo, que o advogado do caso explica";
+
+/**
+ * The facts of a client's link as the model reads them: each movement in its words, or, when it tells of a decision or
+ * of money (`lawyerExplains` of `@flyee/rules/outcome`), only as a decision the lawyer explains, marked `decisao`. The
+ * rule is the code's, never the model's: ONE never tells a client of a judgment by itself.
+ */
+export function courseForModel(facts: Record<string, unknown>): Record<string, unknown> {
+  const lawsuits = Array.isArray(facts.processos) ? facts.processos : [];
+  return {
+    ...facts,
+    processos: lawsuits.map((lawsuit) => {
+      if (!lawsuit || typeof lawsuit !== "object" || Array.isArray(lawsuit)) return lawsuit;
+      const row = lawsuit as Record<string, unknown>;
+      const movements = Array.isArray(row.movimentacoes) ? row.movimentacoes : [];
+      return {
+        ...row,
+        movimentacoes: movements.flatMap((movement) => {
+          if (!movement || typeof movement !== "object") return [];
+          const { dia, titulo } = movement as { dia?: unknown; titulo?: unknown };
+          const words = typeof titulo === "string" ? titulo.trim() : "";
+          if (!words) return [];
+          const decision = lawyerExplains(words);
+          return [
+            {
+              dia: typeof dia === "string" ? dia : null,
+              o_que: decision ? EXPLAINED_MOVEMENT : words,
+              decisao: decision,
+            },
+          ];
+        }),
+      };
+    }),
+  };
+}
 
 /** The cases' courses `conversation_case_course` read; none when it could not be read. */
 export function caseCoursesOf(raw: unknown): CaseCourse[] {
@@ -230,8 +272,15 @@ export function caseCoursesOf(raw: unknown): CaseCourse[] {
     if (!item || typeof item !== "object") return [];
     const seq = Number((item as { numero?: unknown }).numero);
     const facts = (item as { o_que_o_link_mostra?: unknown }).o_que_o_link_mostra;
+    const lawyer = (item as { responsavel?: unknown }).responsavel;
     return Number.isInteger(seq) && facts && typeof facts === "object" && !Array.isArray(facts)
-      ? [{ seq, facts: facts as Record<string, unknown> }]
+      ? [
+          {
+            seq,
+            facts: courseForModel(facts as Record<string, unknown>),
+            lawyer: typeof lawyer === "string" && lawyer ? lawyer : null,
+          },
+        ]
       : [];
   });
 }

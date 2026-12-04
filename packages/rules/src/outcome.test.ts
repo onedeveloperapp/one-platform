@@ -7,6 +7,7 @@ import {
   certifiesFinal,
   isAcordao,
   endsLawsuit,
+  lawyerExplains,
   movementFact,
   readClaims,
   readAcordao,
@@ -196,5 +197,48 @@ describe("the acórdão of an appeal (acordao-v1)", () => {
     assert.equal(acordaoForClient("provido", "re"), "improcedente");
     assert.equal(acordaoForClient("parcial", "re"), "parcial");
     assert.equal(acordaoForClient("provido", null), null);
+  });
+});
+
+describe("the movements the case's lawyer explains (movimento-advogado-v1)", () => {
+  it("masks a decision, in the court's words with or without accents", () => {
+    for (const title of [
+      "Acórdão",
+      "ACORDAO",
+      "Sentença",
+      "Julgado procedente o pedido",
+      "Julgado improcedente o pedido",
+      "Deferida a liminar",
+      "Indeferida a tutela de urgência",
+      "Dado provimento ao recurso",
+      "Negado provimento",
+      "Homologado o acordo",
+      "Decisão interlocutória",
+      "Recurso Inominado interposto",
+      "Embargos de declaração rejeitados",
+      "Extinto o processo sem resolução do mérito",
+      "Certificado o trânsito em julgado",
+      "Expedido alvará eletrônico",
+      "Ju&iacute;zo deferiu o levantamento",
+      "Bloqueio de valores via SISBAJUD",
+      "Arquivado definitivamente",
+    ]) {
+      assert.equal(lawyerExplains(title), true, title);
+    }
+  });
+
+  it("says the routine in its words, and a lawsuit that only went to the judge", () => {
+    for (const title of [
+      "Distribuído por sorteio",
+      "Expedição de citação",
+      "Juntada de petição",
+      "Audiência de conciliação designada",
+      "Conclusos para sentença",
+      "Autos conclusos para decisão",
+      "Procedimento do Juizado Especial Cível",
+      "",
+    ]) {
+      assert.equal(lawyerExplains(title), false, title);
+    }
   });
 });

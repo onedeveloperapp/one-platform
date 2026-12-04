@@ -93,8 +93,9 @@ export function hoursSummary(spans: readonly Span[], words: HoursWords): string 
 export type DayEdit = { weekday: number; spans: { from: string; to: string }[] };
 
 /**
- * The week the editor opens on: the lawyer's own hours when they have any; else the firm's office hours, Monday to
- * Friday and Saturday when the office opens then; else 8h to 18h, Monday to Friday.
+ * The week the editor opens on: the lawyer's own hours when they have any (Sunday too, when the hours have it, so
+ * saving never drops it); else the firm's office hours, Monday to Friday and Saturday when the office opens then; else
+ * 8h to 18h, Monday to Friday.
  */
 export function editorWeek(
   spans: readonly Span[],
@@ -102,7 +103,7 @@ export function editorWeek(
 ): DayEdit[] {
   const days = byDay(spans);
   if (spans.length > 0) {
-    return PANEL_DAYS.map((weekday) => ({
+    return [...PANEL_DAYS, ...(days.has(0) ? [0] : [])].map((weekday) => ({
       weekday,
       spans: (days.get(weekday) ?? []).map((span) => ({ from: span.from, to: span.to })),
     }));
@@ -120,15 +121,43 @@ export function spansToSave(week: readonly DayEdit[]): { dia: number; de: string
   return week.flatMap((day) => day.spans.map((span) => ({ dia: day.weekday, de: span.from, ate: span.to })));
 }
 
+/** "14:30" as minutes of the day; NaN for anything else. */
+const minutesOf = (value: string): number => {
+  const match = /^(\d{2}):(\d{2})/.exec(value);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : Number.NaN;
+};
+
+/** Minutes of the day as "14:30". */
+const clockOf = (minutes: number): string =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/** The last minute a span may end, as a time field takes it. */
+const DAY_END = 23 * 60 + 59;
+
+/**
+ * The span "Mais um horário" adds to a day: from the end of the day's latest span, two hours or what is left of the
+ * day; null when what is left holds no meeting (`meetingMinutes`), and the button waits disabled.
+ */
+export function nextSpan(
+  spans: readonly { from: string; to: string }[],
+  meetingMinutes: number,
+): { from: string; to: string } | null {
+  const ends = spans.map((span) => minutesOf(span.to)).filter((value) => Number.isFinite(value));
+  const start = ends.length > 0 ? Math.max(...ends) : 8 * 60;
+  if (DAY_END - start < Math.max(meetingMinutes, 1)) return null;
+  return { from: clockOf(start), to: clockOf(Math.min(start + Math.max(120, meetingMinutes), DAY_END)) };
+}
+
 /**
  * What is wrong in a day as typed, before it goes to the database (which checks it again): a span that ends before
- * it starts, two that overlap. Null when the day is right.
+ * it starts, two that overlap, one shorter than a meeting (`span_too_short` of 0341). Null when the day is right.
  */
-export function dayProblem(day: DayEdit): "order" | "overlap" | null {
+export function dayProblem(day: DayEdit, meetingMinutes = 0): "order" | "overlap" | "short" | null {
   const sorted = [...day.spans].sort((left, right) => left.from.localeCompare(right.from));
   for (const span of sorted) if (!span.from || !span.to || span.from >= span.to) return "order";
   for (let index = 1; index < sorted.length; index += 1) {
     if (sorted[index].from < sorted[index - 1].to) return "overlap";
   }
+  for (const span of sorted) if (minutesOf(span.to) - minutesOf(span.from) < meetingMinutes) return "short";
   return null;
 }
