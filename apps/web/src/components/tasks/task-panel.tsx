@@ -46,7 +46,8 @@ export type TaskPerson = { id: string; name: string };
 export type TaskOriginInput =
   | { origin: "internal" }
   | { origin: "case"; caseId: string; label: string }
-  | { origin: "conversation"; conversationId: string; label: string };
+  | { origin: "conversation"; conversationId: string; label: string }
+  | { origin: "opportunity"; opportunityId: string; label: string };
 
 type Detail = {
   card: TaskCard;
@@ -216,6 +217,8 @@ export default function TaskPanel({
         origin: origin.origin,
         caseId: origin.origin === "case" ? origin.caseId : null,
         conversationId: origin.origin === "conversation" ? origin.conversationId : null,
+        opportunityId: origin.origin === "opportunity" ? origin.opportunityId : null,
+        opportunityLabel: origin.origin === "opportunity" ? origin.label : null,
         checklist: lines
           .split("\n")
           .map((line) => line.trim())

@@ -29,6 +29,7 @@ import { moneySweeps } from "@/lib/finance/money-work";
 import { billReminderSweeps } from "@/lib/finance/reminders-work";
 import { personalitySweeps } from "@/lib/firm/personality-work";
 import { weeklyDigestSweeps } from "@/lib/firm/weekly-digest-work";
+import { funnelSweeps } from "@/lib/funnel/funnel-work";
 import { hearingBriefSweeps } from "@/lib/hearings/brief-work";
 import { hearingSweeps } from "@/lib/hearings/jobs";
 import { djenCaseSweeps } from "@/lib/import/djen-cases-work";
@@ -61,6 +62,8 @@ export const SWEEPS: readonly Sweep[] = [
   ...chatwootSweeps,
   ...referralSweeps,
   ...leadFollowupSweeps,
+  // ONE follows the conversations into the Funil (0336).
+  ...funnelSweeps,
   ...caseSweeps,
   ...filingWaitsSweeps,
   ...filingAccessSweeps,

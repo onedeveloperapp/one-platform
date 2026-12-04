@@ -149,6 +149,8 @@ select is(
     'file_copy_removals',
     -- The code a court asked, sealed, for two minutes (0264): read once through its function.
     'filing_batch_codes',
+    -- Which conversation ONE followed into the Funil, and up to where (0336): the sweep's alone.
+    'funnel_follows',
     'hearing_event_removals',
     'lead_submissions',
     -- What the market's reading plans, and the decisions it read (0190): read through their functions, in numbers.

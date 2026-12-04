@@ -27,6 +27,8 @@ export type BoardColumn = {
   sum?: string | null;
   /** What closes the column: "+ Incluir tarefa", "Ver as 12 feitas ›". */
   footer?: ReactNode;
+  /** Whether a person may drop a card here (true by default): a column a card reaches by itself (the case opened) never is. */
+  accepts?: boolean;
 };
 
 /** A card of a board. Its content is the board user's; the board draws its frame, its drag and its menu. */
@@ -58,7 +60,8 @@ type Drag = { id: string; pointerId: number; startX: number; startY: number; x: 
  * content is theirs, and the board draws the frame, the drag and the menu. A person moves a card by dragging it with the
  * mouse, by its grip on a touch screen, or with "Mover para" in its menu from the keyboard; the board shows the card in
  * its new place at once and gives the move to `onMove`, which says whether it was kept (the card goes back when it was
- * not). In `mode="one"` nobody drags: ONE moves the cards, and each card says what ONE changed in its own content.
+ * not). In `mode="one"` nobody drags: ONE moves the cards, and each card says what ONE changed in its own content. A
+ * column that does not accept (`accepts: false`) is never a drop target nor offered in "Mover para".
  * Closest to the controladoria's board (`case-board.tsx`), which ONE alone moves and holds no cards of its own; nothing
  * of the catalog drew a board a person moves.
  */
@@ -121,6 +124,7 @@ export default function Board({
       if (!onMove || !canMove) return;
       const card = cards.find((item) => item.id === next.cardId);
       if (!card || !card.movable) return;
+      if (columns.find((item) => item.id === next.columnId)?.accepts === false) return;
       if (card.columnId === next.columnId && next.beforeId === null) {
         const inColumn = cards.filter((item) => item.columnId === next.columnId);
         if (inColumn[inColumn.length - 1]?.id === card.id) return;
@@ -145,6 +149,7 @@ export default function Board({
       const under = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-board-column]");
       if (!under || !rootRef.current?.contains(under)) return null;
       const columnId = under.dataset.boardColumn ?? "";
+      if (columns.find((item) => item.id === columnId)?.accepts === false) return null;
       const items = Array.from(under.querySelectorAll<HTMLElement>("[data-board-card]")).filter(
         (element) => element.dataset.boardCard !== dragging,
       );
@@ -154,7 +159,7 @@ export default function Board({
       });
       return { columnId, beforeId: before?.dataset.boardCard ?? null };
     },
-    [],
+    [columns],
   );
 
   const startDrag = (event: ReactPointerEvent<HTMLElement>, card: BoardCard, fromGrip: boolean) => {
@@ -252,7 +257,7 @@ export default function Board({
 
               <Box component="ul" className="m-0 flex list-none flex-col gap-2 p-0">
                 {inColumn.map((card) => {
-                  const others = columns.filter((item) => item.id !== card.columnId);
+                  const others = columns.filter((item) => item.id !== card.columnId && item.accepts !== false);
                   const actions: QuickAction[] = [
                     ...(canMove && card.movable
                       ? others.map((item) => ({

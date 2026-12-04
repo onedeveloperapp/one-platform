@@ -66,6 +66,7 @@ describe("the platform's sweeps (2026-11-04)", () => {
         "flight-alerts",
         "flight-checks",
         "flight-watch",
+        "funnel",
         "hearing-briefs",
         "hearing-calendar",
         "hearing-results",

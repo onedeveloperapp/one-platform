@@ -358,6 +358,26 @@ insert into public.cases (id, org_id, seq, module, incident, status, closed_at, 
 create function pg_temp.sign_in(person uuid) returns void language sql as $$
   select set_config('request.jwt.claims', jsonb_build_object('sub', person, 'role', 'authenticated', 'aal', 'aal2')::text, true);
 $$;
+-- Two cards of the Funil ONE moved by itself (0336): the move a person took back is not counted.
+insert into public.firm_areas (id, org_id, law_area, name, source) values
+  ('f1210000-0000-4000-8000-0000000000a1', 'b1210000-0000-4000-8000-00000000000a', 'familia', 'Família', 'person');
+create function pg_temp.funnel_stage(place int) returns uuid language sql as $$
+  select id from public.funnel_stages where area_id = 'f1210000-0000-4000-8000-0000000000a1'
+  order by position offset place limit 1;
+$$;
+insert into public.funnel_cards (id, org_id, area_id, name, stage_id, origin) values
+  ('f1210000-0000-4000-8000-0000000000c1', 'b1210000-0000-4000-8000-00000000000a', 'f1210000-0000-4000-8000-0000000000a1',
+   'Contato do funil', pg_temp.funnel_stage(1), 'organic'),
+  ('f1210000-0000-4000-8000-0000000000c2', 'b1210000-0000-4000-8000-00000000000a', 'f1210000-0000-4000-8000-0000000000a1',
+   'Outro contato', pg_temp.funnel_stage(0), 'organic');
+insert into public.funnel_card_events (org_id, card_id, kind, from_stage_id, to_stage_id, actor_id, data, created_at) values
+  ('b1210000-0000-4000-8000-00000000000a', 'f1210000-0000-4000-8000-0000000000c1', 'moved', pg_temp.funnel_stage(0),
+   pg_temp.funnel_stage(1), null, '{"by": "record"}', '2026-10-15 15:00+00'),
+  ('b1210000-0000-4000-8000-00000000000a', 'f1210000-0000-4000-8000-0000000000c2', 'moved', pg_temp.funnel_stage(0),
+   pg_temp.funnel_stage(1), null, '{"by": "reading"}', '2026-10-15 15:00+00'),
+  ('b1210000-0000-4000-8000-00000000000a', 'f1210000-0000-4000-8000-0000000000c2', 'undone', pg_temp.funnel_stage(1),
+   pg_temp.funnel_stage(0), 'a1210000-0000-4000-8000-000000000002', '{}', '2026-10-15 16:00+00');
+
 create temp table res (key text primary key, value jsonb) on commit drop;
 grant all on res to authenticated;
 
@@ -385,7 +405,7 @@ select set_eq(
     ('publicacao_capturada', 1, 0, 0), ('publicacao_triada', 1, 1, 0), ('prazo_lido', 1, 0, 0), ('andamento_lido', 1, 0, 0),
     ('prazo_contado', 1, 0, 0), ('prazo_confirmado', 1, 0, 0), ('audiencia_lida', 1, 0, 0), ('audiencia_agenda', 1, 0, 0),
     ('aviso_audiencia', 1, 0, 0), ('aviso_andamento', 1, 0, 0), ('aviso_golpe', 1, 0, 0), ('pedido_documento', 1, 0, 0),
-    ('modelo_documento', 1, 1, 0), ('resultado_lido', 1, 0, 0), ('caso_encerrado', 1, 0, 0) $$,
+    ('modelo_documento', 1, 1, 0), ('resultado_lido', 1, 0, 0), ('caso_encerrado', 1, 0, 0), ('funil_cartao_movido', 1, 0, 0) $$,
   'each kind of ONE''s work is counted once, what a person approved and the test cases apart, and nothing undone'
 );
 -- The books' own work (0128) is said only to who reads the books, which Caio does not: 0127 counts it.

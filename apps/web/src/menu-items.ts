@@ -57,6 +57,38 @@ export const leftMenuItems: MenuItem[] = [
     color: "text-primary",
     href: "/equipe",
   },
+  // Marketing (M7, round 5): where the firm's clients come from, by area (the Funil, 0336), and the segments it uses in
+  // its own tools (0134), which left Pessoas. Anybody of the firm reads the Funil, as the attendance.
+  {
+    id: "marketing",
+    icon: "NiTrendUp",
+    label: "menu-marketing",
+    description: "menu-marketing-description",
+    color: "text-primary",
+    children: [
+      {
+        id: "marketing-captar",
+        icon: "NiFlag",
+        label: "menu-marketing-captar",
+        children: [
+          {
+            id: "marketing-funil",
+            icon: "NiChartFunnel",
+            label: "menu-marketing-funil",
+            description: "menu-marketing-funil-description",
+            href: "/marketing/funil",
+          },
+          {
+            id: "marketing-segmentos",
+            icon: "NiFilter",
+            label: "menu-marketing-segmentos",
+            description: "menu-marketing-segmentos-description",
+            href: "/marketing/segmentos",
+          },
+        ],
+      },
+    ],
+  },
   {
     id: "controladoria",
     icon: "NiChartBar",

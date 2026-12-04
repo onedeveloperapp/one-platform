@@ -1,6 +1,5 @@
 "use client";
 
-import SegmentsCard from "./segments-card";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -54,10 +53,8 @@ import {
   type PeoplePage,
   type PeopleView as View,
   saysCaseGoing,
-  type Segment,
   type Tally,
 } from "@/lib/people/people";
-import type { MarketingTerm } from "@/lib/people/read";
 import { cn } from "@/lib/utils";
 
 export type PeopleState =
@@ -66,10 +63,6 @@ export type PeopleState =
       view: View;
       page: PeoplePage;
       numbers: PeopleNumbers;
-      /** Null for who does not manage the segments, or when they could not be read. */
-      segments: Segment[] | null;
-      term: MarketingTerm | null;
-      factor: "ok" | "challenge" | "missing";
     }
   | { kind: "no-firm" }
   | { kind: "unavailable" }
@@ -112,8 +105,8 @@ const POINT_LOOK: Record<FunnelPoint, "primary" | "secondary" | "accent-3" | "ac
 
 /**
  * The firm's people (phase 9): who the firm serves, found by a name, a CPF or a telephone, each one click from their
- * page, with the numbers of who they are and where they came from, and the marketing segments the firm uses in its
- * own tools, at its own risk. Success is anybody of the firm finding a client in seconds when they call.
+ * page, with the numbers of who they are and where they came from. The marketing segments went to Marketing, and the
+ * leads card by card to its Funil (0336). Success is anybody of the firm finding a client in seconds when they call.
  */
 export default function PeopleView({ state }: { state: PeopleState }) {
   const t = useTranslations("product");
@@ -232,6 +225,16 @@ export default function PeopleView({ state }: { state: PeopleState }) {
               </Grid>
             ))}
           </Grid>
+          {/* The leads card by card, area by area, are the Funil's (0336): Pessoas counts people. */}
+          <Box className="-mt-2 flex justify-end">
+            <Link
+              href="/marketing/funil"
+              className="text-primary inline-flex items-center gap-0.5 text-sm font-semibold no-underline hover:underline"
+            >
+              {t("people-leads-in-funnel")}
+              <NiChevronRightSmall size="small" />
+            </Link>
+          </Box>
 
           {numbers.testsCounted ? (
             <Typography variant="body2" className="text-text-secondary">
@@ -445,8 +448,6 @@ export default function PeopleView({ state }: { state: PeopleState }) {
               </CardContent>
             </Card>
           ) : null}
-
-          <SegmentsCard segments={ready.segments} term={ready.term} factor={ready.factor} numbers={numbers} />
         </>
       ) : null}
       {adding ? (

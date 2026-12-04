@@ -110,6 +110,8 @@ describe("the menu by role", () => {
       "pessoas",
       // Equipe, the firm's own people (0322), is anybody of the firm's to read.
       "equipe",
+      // Marketing's Funil is anybody of the firm's to read, as the attendance (0336).
+      "marketing",
       // What ONE did is the whole firm's to read (0120 to 0122); the money in it is who decides for the firm's.
       "trabalho-do-one",
       "atendimento",
@@ -125,6 +127,7 @@ describe("the menu by role", () => {
       "tarefas",
       "pessoas",
       "equipe",
+      "marketing",
       "controladoria",
       // The firm's numbers are who oversees the firm's (0136).
       "numeros",

@@ -2,7 +2,7 @@ import PeopleView, { type PeopleState } from "./people-view";
 
 import { getMemberContext } from "@/lib/member/context";
 import { isPeopleView } from "@/lib/people/people";
-import { loadMarketingTerm, loadPeopleNumbers, loadPeoplePage, loadSegments } from "@/lib/people/read";
+import { loadPeopleNumbers, loadPeoplePage } from "@/lib/people/read";
 
 /**
  * /pessoas (phase 9 of the plan of the controladoria and the finance): who the firm serves, read under the person's
@@ -15,23 +15,11 @@ async function loadState(ver: string | undefined): Promise<PeopleState> {
   if (!context.firm) return { kind: "no-firm" };
   const view = isPeopleView(ver) ? ver : "todos";
   try {
-    const [page, numbers, segments, term, assurance] = await Promise.all([
+    const [page, numbers] = await Promise.all([
       loadPeoplePage(context.supabase, context.firm.id, view, null, 0),
       loadPeopleNumbers(context.supabase, context.firm.id),
-      loadSegments(context.supabase, context.firm.id).catch(() => null),
-      loadMarketingTerm(context.supabase, context.firm.id),
-      context.supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
     ]);
-    return {
-      kind: "ready",
-      view,
-      page,
-      numbers,
-      segments,
-      term,
-      factor:
-        assurance.data?.currentLevel === "aal2" ? "ok" : assurance.data?.nextLevel === "aal2" ? "challenge" : "missing",
-    };
+    return { kind: "ready", view, page, numbers };
   } catch {
     return { kind: "error" };
   }

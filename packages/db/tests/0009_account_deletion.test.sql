@@ -324,6 +324,8 @@ select is(
     'firm_notice_kinds.kind',
     'flight_segments.destination_iata',
     'flight_segments.origin_iata',
+    -- A card's stage (0336): a stage with cards is never deleted (save_funnel_stages moves them first), and both go with the firm.
+    'funnel_cards.stage_id',
     'impersonation_sessions.actor_id',
     'issued_documents.file_id',
     -- An area of law names the platform's module that serves it (0256).
