@@ -51,6 +51,18 @@ vi.mock("@flyee/ai/fake", async (original) => {
   return { ...real, FakeChatProvider: ToldProvider };
 });
 
+/**
+ * The files ONE handed the hiring as the résumé of a candidate (0335), newest first; the first is not one, the next
+ * is. What the hiring does with it is its own test's.
+ */
+const hiring = vi.hoisted(() => ({ handed: [] as { org: string; conversation: string; file: string }[] }));
+vi.mock("@/lib/team/hiring-work", () => ({
+  attachResumeFromConversation: async (_service: unknown, org: string, conversation: string, file: string) => {
+    hiring.handed.push({ org, conversation, file });
+    return hiring.handed.length === 1 ? "not_a_resume" : "attached";
+  },
+}));
+
 let sql: Sql;
 let clientAs: ReturnType<typeof standIn>;
 const backend = () => clientAs("service_role", { role: "service_role" });
@@ -581,7 +593,39 @@ describe.skipIf(!DB_URL)("any passenger on the firm's WhatsApp", () => {
     );
     model.route = () => ({ assunto: "vaga", area: "", vaga: "", resumo: "", certeza: "alta" });
     await writes(LIA, "Vi que vocês procuram estagiário, ainda dá para me candidatar?");
+    // With the first message she sent a photo and, before it, her résumé, both kept before ONE read the subject, and
+    // both already taken as files of nobody's case (0050), as a turn does with a new contact's files.
+    const [{ id: liaConversation }] = await sql.unsafe(
+      `select id from public.wa_conversations where org_id = $1 and contact_wa_id = $2`,
+      [FIRM, LIA],
+    );
+    const PHOTO = "f3340000-0000-4000-8000-0000000000c1";
+    const RESUME = "f3340000-0000-4000-8000-0000000000c2";
+    await sql.unsafe(
+      `insert into public.files (id, org_id, purpose, storage_path, name, declared_mime, declared_bytes, status, sha256,
+                                 bytes, detected_mime, pages, expires_at, confirmed_at)
+       values ($1, $3, 'whatsapp', 'org/x/foto-0334', 'foto.jpg', 'image/jpeg', 100, 'stored', $4, 100,
+               'image/jpeg', null, now() + interval '1 hour', now()),
+              ($2, $3, 'whatsapp', 'org/x/curriculo-0334', 'curriculo.pdf', 'application/pdf', 100, 'stored', $5, 100,
+               'application/pdf', 1, now() + interval '1 hour', now())`,
+      [PHOTO, RESUME, FIRM, "d".repeat(64), "e".repeat(64)],
+    );
+    await sql.unsafe(
+      `insert into public.wa_messages (org_id, conversation_id, number_id, direction, origin, kind, body, status,
+                                       wa_message_id, media_file_id, media_mime, media_status, case_join, case_join_at,
+                                       created_at)
+       values ($1, $2, $3, 'in', 'cloud', 'document', '', 'received', 'in-0334-cv', $5, 'application/pdf', 'stored',
+               'no_case', now(), now() - interval '1 minute'),
+              ($1, $2, $3, 'in', 'cloud', 'image', '', 'received', 'in-0334-foto', $4, 'image/jpeg', 'stored',
+               'no_case', now(), now())`,
+      [FIRM, liaConversation, numberId, PHOTO, RESUME],
+    );
     expect(await takeConversationTurns(backend() as never)).toMatchObject({ claimed: 1, answered: 1, failed: 0 });
+    // Her documents went to the hiring, newest first, until one was her résumé.
+    expect(hiring.handed).toEqual([
+      { org: FIRM, conversation: liaConversation, file: PHOTO },
+      { org: FIRM, conversation: liaConversation, file: RESUME },
+    ]);
     expect(
       model.briefings.some((briefing) => briefing.includes("vagas_abertas") && briefing.includes("Estagiário")),
     ).toBe(true);

@@ -1411,6 +1411,34 @@ async function takeVacancy(
     target_claim: held.claim,
     target_reason: vacancyReason(outcome, vacancy.title),
   }).catch(() => null);
+  if (inSelection) await attachKeptResume(service, context.orgId, held.conversationId).catch(() => undefined);
+}
+
+/**
+ * A résumé sent with the first messages, before ONE read the subject, joins the candidate's card too (0335): the
+ * newest documents the person sent in the conversation in the last day, until one is a résumé. A file sent later
+ * joins as it is kept (`fetchPendingMedia`).
+ */
+async function attachKeptResume(service: SupabaseClient, orgId: string, conversationId: string): Promise<void> {
+  const { data } = await service
+    .from("wa_messages")
+    .select("media_file_id")
+    .eq("org_id", orgId)
+    .eq("conversation_id", conversationId)
+    .eq("direction", "in")
+    .eq("media_status", "stored")
+    .not("media_file_id", "is", null)
+    .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(5);
+  const files = ((data ?? []) as { media_file_id: string }[]).map((row) => row.media_file_id);
+  if (files.length === 0) return;
+  // Loaded when needed: the hiring's work carries its own reading of the résumé.
+  const { attachResumeFromConversation } = await import("@/lib/team/hiring-work");
+  for (const file of files) {
+    // A photo or another file is passed over; a résumé joined, one already there or no candidate ends the search.
+    if ((await attachResumeFromConversation(service, orgId, conversationId, file)) !== "not_a_resume") return;
+  }
 }
 
 /** ONE takes the way a new contact's subject chose (0257): it says the firm's words, calls a person, or sets aside. */

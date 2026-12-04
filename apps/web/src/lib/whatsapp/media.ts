@@ -96,6 +96,7 @@ export async function fetchPendingMedia(service: SupabaseClient, limit = 10): Pr
   const report: MediaReport = { claimed: rows.length, stored: 0, failed: 0, waiting: 0, conversations: [] };
   if (rows.length === 0) return report;
   const settled: string[] = [];
+  const kept: KeptFile[] = [];
 
   const settings = await readWhatsAppSettings(service);
   const store = supabaseFileStore(service);
@@ -186,6 +187,7 @@ export async function fetchPendingMedia(service: SupabaseClient, limit = 10): Pr
         continue;
       }
       await settle(reserved.fileId, null);
+      kept.push({ messageId: row.message_id, orgId: row.org_id, fileId: reserved.fileId });
       if (row.provider === "test") await forgetStaged(service, row.org_id, row.media_wa_id);
     } catch {
       // The database or the storage did not answer: nothing is decided about this file, and one
@@ -203,7 +205,47 @@ export async function fetchPendingMedia(service: SupabaseClient, limit = 10): Pr
     // The file goes to the firm's panel with its message (0223).
     queueChatwootMirror();
   }
+  await attachResumes(service, kept).catch(() => undefined);
   return report;
+}
+
+type KeptFile = { messageId: string; orgId: string; fileId: string };
+
+/**
+ * A file somebody sent after ONE put them in a vacancy's selection (0334): when it is their résumé, it joins their
+ * candidate's card (0335). Only a conversation whose routing kept the vacancy is asked; the database decides whose
+ * résumé it is, and a photo or any other file stays in the conversation alone.
+ */
+async function attachResumes(service: SupabaseClient, kept: KeptFile[]): Promise<void> {
+  if (kept.length === 0) return;
+  const { data: messages } = await service
+    .from("wa_messages")
+    .select("id, conversation_id, direction")
+    .in(
+      "id",
+      kept.map((file) => file.messageId),
+    );
+  const sent = ((messages ?? []) as { id: string; conversation_id: string | null; direction: string }[]).filter(
+    (message) => message.direction === "in" && message.conversation_id,
+  );
+  if (sent.length === 0) return;
+  const { data: conversations } = await service
+    .from("wa_conversations")
+    .select("id, route")
+    .in("id", [...new Set(sent.map((message) => message.conversation_id as string))]);
+  const inSelection = new Set(
+    ((conversations ?? []) as { id: string; route: Record<string, unknown> | null }[])
+      .filter((conversation) => typeof conversation.route?.vacancy === "string")
+      .map((conversation) => conversation.id),
+  );
+  if (inSelection.size === 0) return;
+  // Loaded when needed: the hiring's work carries the AI's executor.
+  const { attachResumeFromConversation } = await import("@/lib/team/hiring-work");
+  for (const message of sent) {
+    const file = kept.find((candidate) => candidate.messageId === message.id);
+    if (!file || !inSelection.has(message.conversation_id as string)) continue;
+    await attachResumeFromConversation(service, file.orgId, message.conversation_id as string, file.fileId);
+  }
 }
 
 /**
