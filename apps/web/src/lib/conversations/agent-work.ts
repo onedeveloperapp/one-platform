@@ -158,11 +158,13 @@ import {
   askSummaryText,
   type Attendance,
   attendanceOf,
+  candidateOutcomeOf,
   type FirmArea,
   greetingText,
   type LawAreaInfo,
   listOf,
   notAttendedText,
+  type OpenVacancy,
   PASSENGER_MODULE,
   personReason,
   type Route,
@@ -172,6 +174,9 @@ import {
   routeReadingOf,
   type RouteState,
   routeStateOf,
+  vacancyReason,
+  vacancyReceivedText,
+  vacancyWhichText,
 } from "@/lib/conversations/routing";
 import { supabaseFileStore } from "@/lib/files/store";
 import { fillMessage } from "@/lib/firm/messages";
@@ -1344,6 +1349,70 @@ async function lawAreasOf(service: SupabaseClient): Promise<LawAreaInfo[]> {
   }));
 }
 
+/**
+ * The firm's open vacancies (0324), as the routing hands them to the model (0334): the id and the title, nothing of
+ * their criteria; none when they could not be read, so a wish to work reads as before.
+ */
+async function openVacanciesOf(service: SupabaseClient, orgId: string): Promise<OpenVacancy[]> {
+  const { data, error } = await service
+    .from("vacancies")
+    .select("id, title")
+    .eq("org_id", orgId)
+    .eq("status", "open")
+    .order("opened_at")
+    .limit(20);
+  if (error) return [];
+  return ((data ?? []) as { id: string; title: string }[]).map((vacancy) => ({ id: vacancy.id, title: vacancy.title }));
+}
+
+/**
+ * Who wants an open vacancy goes to its selection, never to the funnel of clients (0334): ONE adds them with their
+ * WhatsApp name and number (`candidate_from_conversation`, 0324), answers in the firm's words, keeps the vacancy on the
+ * conversation for the résumé they send next, and leaves the conversation to the team with the reason, nobody called.
+ * A vacancy that closed meanwhile, or a name or number the selection cannot take, goes to the team with no answer.
+ */
+async function takeVacancy(
+  service: SupabaseClient,
+  held: Held,
+  context: TurnContext,
+  report: TurnReport,
+  vacancy: OpenVacancy,
+): Promise<void> {
+  const { data: row } = await service
+    .from("wa_conversations")
+    .select("contact_wa_id")
+    .eq("id", held.conversationId)
+    .maybeSingle();
+  const added = await rpc(service, "candidate_from_conversation", {
+    target_org: context.orgId,
+    target_vacancy: vacancy.id,
+    target_name: context.contactName ?? "",
+    target_phone: typeof row?.contact_wa_id === "string" ? row.contact_wa_id : "",
+  }).catch(() => null);
+  const outcome = candidateOutcomeOf(added);
+  const inSelection = outcome === "added" || outcome === "already";
+  await rpc(service, "record_conversation_route", {
+    target_conversation: held.conversationId,
+    target_claim: held.claim,
+    target_route: inSelection ? { vacancy: vacancy.id } : {},
+    target_way: "vacancy",
+    target_area: vacancy.title,
+  }).catch(() => null);
+  if (inSelection) {
+    const body = await wordsOf(service, context.orgId, "vacancy_received", vacancyReceivedText(vacancy.title), {
+      vaga: vacancy.title,
+      escritorio: context.firm,
+    });
+    await say(service, held, body);
+    report.answered += 1;
+  }
+  await rpc(service, "one_set_aside", {
+    target_conversation: held.conversationId,
+    target_claim: held.claim,
+    target_reason: vacancyReason(outcome, vacancy.title),
+  }).catch(() => null);
+}
+
 /** ONE takes the way a new contact's subject chose (0257): it says the firm's words, calls a person, or sets aside. */
 async function takeRoute(
   service: SupabaseClient,
@@ -1420,6 +1489,26 @@ async function takeRoute(
     case "aside": {
       await keep({});
       await setAside(personReason(route));
+      return true;
+    }
+    case "vacancy": {
+      await takeVacancy(service, held, context, report, route.vacancy);
+      return true;
+    }
+    case "vacancy_ask": {
+      const titles = route.vacancies.map((vacancy) => vacancy.title);
+      const body = await wordsOf(service, context.orgId, "vacancy_which", vacancyWhichText(titles), {
+        vagas: listOf(titles),
+        escritorio: context.firm,
+      });
+      await keep({ asked: "vaga" });
+      await say(service, held, body);
+      report.answered += 1;
+      return true;
+    }
+    case "vacancy_unsure": {
+      await keep({});
+      await setAside(vacancyReason("unsure", null));
       return true;
     }
   }
@@ -1729,16 +1818,16 @@ async function takeNewContact(
   if (inArea === true) return true;
 
   const reroute = async (): Promise<boolean | "passenger"> => {
-    const areas = await lawAreasOf(service);
+    const [areas, vacancies] = await Promise.all([lawAreasOf(service), openVacanciesOf(service, context.orgId)]);
     const run = await runFirmTask({
       orgId: context.orgId,
       task: ROUTE_TASK,
-      input: routeInput(context, firm, areas),
+      input: routeInput(context, firm, areas, vacancies),
       subject: { type: "wa_conversation", id: held.conversationId },
       idempotencyKey: `route:${held.conversationId}:${held.claim}`,
     }).catch(() => null);
     const reading = run && run.kind === "finished" ? routeReadingOf(run.output) : null;
-    const route = routeOf(reading, firm, state, areas);
+    const route = routeOf(reading, firm, state, areas, vacancies);
     if (route.way === "passenger") return "passenger";
     if (route.way === "area") {
       const took = await takeAreaIntake(service, held, context, report, firm, route.area, state.greeted);

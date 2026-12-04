@@ -15,6 +15,9 @@ import type { TurnContext } from "@/lib/conversations/agent";
  *   - A lawsuit that already runs: as an area, ONE asks once and a person continues.
  *   - Only a greeting: ONE says who it is and the firm's areas, and asks the subject, once.
  *   - Nothing of a client (advertising, a supplier, a wrong number): no answer, and the team sees it with no urgency.
+ *   - A wish to work in one of the firm's open vacancies (0334): the person goes to that vacancy's selection, never to
+ *     the funnel of clients; ONE answers in the firm's words and leaves the conversation to the team, nobody called.
+ *     With several open and none named, ONE asks once which; with none open, it is nothing of a client, as before.
  *
  * Until the firm said its operation (0256) ONE answers nobody new, and a person of the firm does (decision 2), unless
  * ONE already attended for the firm before. Whatever the model was unsure of goes to a person, never to a refusal.
@@ -60,12 +63,18 @@ export function attendanceOf(raw: unknown): Attendance | null {
   };
 }
 
-export type RouteSubject = "area" | "processo" | "cumprimento" | "nao_juridico";
+export type RouteSubject = "area" | "processo" | "vaga" | "cumprimento" | "nao_juridico";
 
-/** What the task read. */
-export type RouteReading = { subject: RouteSubject; area: string | null; summary: string | null; sure: boolean };
+/** What the task read; `vacancy` is the key of the open vacancy the person named (0334). */
+export type RouteReading = {
+  subject: RouteSubject;
+  area: string | null;
+  vacancy: string | null;
+  summary: string | null;
+  sure: boolean;
+};
 
-const SUBJECTS: readonly RouteSubject[] = ["area", "processo", "cumprimento", "nao_juridico"];
+const SUBJECTS: readonly RouteSubject[] = ["area", "processo", "vaga", "cumprimento", "nao_juridico"];
 
 export function routeReadingOf(raw: unknown): RouteReading | null {
   if (typeof raw !== "object" || raw === null) return null;
@@ -76,19 +85,29 @@ export function routeReadingOf(raw: unknown): RouteReading | null {
   return {
     subject,
     area: subject === "area" ? text(row.area).toLowerCase() || null : null,
-    // A mark of a masked identifier is the masking's, never the person's words.
-    summary: summary && !/^\[[a-z]+ \d+\]$/i.test(summary) ? summary : null,
+    vacancy: subject === "vaga" ? text(row.vaga).toLowerCase() || null : null,
+    // A mark of a masked identifier is the masking's, never the person's words; a candidate's words are never kept.
+    summary: subject !== "vaga" && summary && !/^\[[a-z]+ \d+\]$/i.test(summary) ? summary : null,
     sure: row.certeza === "alta",
   };
 }
 
-/** Where the routing of a conversation stands: whether ONE greeted, and what it asked a summary for. */
-export type RouteState = { greeted: boolean; asked: string | null };
+/**
+ * Where the routing of a conversation stands: whether ONE greeted, what it asked a summary for, and the vacancy whose
+ * selection the person went to (0334), for the résumé they send next.
+ */
+export type RouteState = { greeted: boolean; asked: string | null; vacancy?: string | null };
 
 export function routeStateOf(raw: unknown): RouteState {
   const row = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-  return { greeted: row.greeted === true, asked: text(row.asked) || null };
+  return { greeted: row.greeted === true, asked: text(row.asked) || null, vacancy: text(row.vacancy) || null };
 }
+
+/** An open vacancy of the firm (0324), as the routing hands it to the model: its key and title, nothing more. */
+export type OpenVacancy = { id: string; title: string };
+
+/** The key the model reads a vacancy by: short, so it is copied back whole. */
+export const vacancyKey = (vacancy: OpenVacancy): string => `vaga-${vacancy.id.replace(/-/g, "").slice(0, 8)}`;
 
 /** The key the model reads one of the firm's own areas by (one ONE does not know). */
 export const ownAreaKey = (area: FirmArea): string => `propria-${area.id.replace(/-/g, "").slice(0, 8)}`;
@@ -96,11 +115,15 @@ export const ownAreaKey = (area: FirmArea): string => `propria-${area.id.replace
 /** The key an area of the firm is asked about by. */
 const areaKey = (area: FirmArea): string => area.lawArea ?? ownAreaKey(area);
 
-/** What the task reads: the firm, the areas of law ONE knows and the firm's own, and the conversation. */
+/**
+ * What the task reads: the firm, the areas of law ONE knows and the firm's own, the firm's open vacancies (0334: each
+ * its key and title, nothing more), and the conversation.
+ */
 export function routeInput(
   context: Pick<TurnContext, "firm" | "messages">,
   firm: Attendance,
   lawAreas: readonly LawAreaInfo[],
+  vacancies: readonly OpenVacancy[] = [],
 ): Record<string, unknown> {
   return {
     escritorio: context.firm,
@@ -110,6 +133,7 @@ export function routeInput(
         .filter((area) => area.lawArea === null)
         .map((area) => ({ chave: ownAreaKey(area), nome: area.name, cobre: "" })),
     ],
+    vagas_abertas: vacancies.map((vacancy) => ({ chave: vacancyKey(vacancy), titulo: vacancy.title })),
     mensagens: context.messages.map((message) => ({
       quem: message.author,
       tipo: message.kind,
@@ -131,7 +155,13 @@ export type Route =
   | { way: "ask"; topic: "area" | "processo" | "outra"; area: FirmArea | null; key: string }
   | { way: "person"; topic: PersonTopic; area: FirmArea | null; summary: string | null }
   | { way: "decline"; areaName: string }
-  | { way: "aside" };
+  | { way: "aside" }
+  /** Somebody who wants an open vacancy goes to its selection, never to the funnel of clients (0334). */
+  | { way: "vacancy"; vacancy: OpenVacancy }
+  /** Several vacancies open and none named: ONE asks once which. */
+  | { way: "vacancy_ask"; vacancies: OpenVacancy[] }
+  /** Asked which and still none named: the team sees it, with no urgency. */
+  | { way: "vacancy_unsure" };
 
 /** The way a new contact goes. */
 export function routeOf(
@@ -139,17 +169,27 @@ export function routeOf(
   firm: Attendance,
   state: RouteState,
   lawAreas: readonly LawAreaInfo[],
+  vacancies: readonly OpenVacancy[] = [],
 ): Route {
   if (!firm.attends) return { way: "closed" };
   if (!reading) return { way: "person", topic: "unsure", area: null, summary: null };
   const summary = reading.summary;
-  if (reading.subject === "nao_juridico") {
+  // A vacancy is the rule's to take: the one the person named among the open ones, or the only one open. With none
+  // open, a person who wants a job is nothing of a client, as before (0257).
+  const subject = reading.subject === "vaga" && vacancies.length === 0 ? "nao_juridico" : reading.subject;
+  if (subject === "nao_juridico") {
     return reading.sure ? { way: "aside" } : { way: "person", topic: "unsure", area: null, summary };
   }
-  if (reading.subject === "cumprimento") {
+  if (subject === "cumprimento") {
     return state.greeted ? { way: "person", topic: "greeted", area: null, summary } : { way: "greet" };
   }
   if (!reading.sure) return { way: "person", topic: "unsure", area: null, summary };
+  if (subject === "vaga") {
+    const named = vacancies.find((vacancy) => vacancyKey(vacancy) === reading.vacancy);
+    const chosen = named ?? (vacancies.length === 1 ? vacancies[0] : undefined);
+    if (chosen) return { way: "vacancy", vacancy: chosen };
+    return state.asked === "vaga" ? { way: "vacancy_unsure" } : { way: "vacancy_ask", vacancies: [...vacancies] };
+  }
   // Asked once: the answer, or none, goes to a person.
   const askOrPerson = (topic: "area" | "processo" | "outra", area: FirmArea | null, key: string): Route =>
     summary || state.asked === key ? { way: "person", topic, area, summary } : { way: "ask", topic, area, key };
@@ -190,6 +230,50 @@ export function askSummaryText(): string {
 /** The kind refusal of an area the firm does not work in: never pointing to another firm. */
 export function notAttendedText(areaName: string): string {
   return `Obrigado por escrever. O escritório não atende casos de ${areaName}, por isso não vamos poder ajudar com este assunto. Se tiver outra questão, é só escrever aqui.`;
+}
+
+/** ONE's answer to who went to a vacancy's selection (0334). */
+export function vacancyReceivedText(title: string): string {
+  return `Obrigado pelo interesse na vaga ${title}. Seu contato entrou na seleção do escritório, e alguém do time responde por aqui. Se quiser, mande aqui o seu currículo em PDF.`;
+}
+
+/** The one question of which vacancy, with the ones open. */
+export function vacancyWhichText(titles: readonly string[]): string {
+  return `Obrigado pelo interesse. O escritório tem estas vagas abertas: ${listOf(titles)}. Qual delas te interessa?`;
+}
+
+/** What `candidate_from_conversation` (0324) answered, as the routing reads it. */
+export type CandidateOutcome = "added" | "already" | "closed" | "bad_name" | "bad_phone" | "failed";
+
+export function candidateOutcomeOf(raw: unknown): CandidateOutcome {
+  const row = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  if (row.ok === true) return "added";
+  if (row.code === "already_applied") return "already";
+  if (row.code === "vacancy_not_open") return "closed";
+  if (row.code === "invalid_data") return row.field === "phone" ? "bad_phone" : "bad_name";
+  return "failed";
+}
+
+/** What the team reads on a conversation left to it by the way of a vacancy (0334). */
+export function vacancyReason(outcome: CandidateOutcome | "unsure", title: string | null): string {
+  const vacancy = title ? `a vaga ${title}` : "uma vaga";
+  const ofVacancy = title ? `da vaga ${title}` : "de uma vaga";
+  switch (outcome) {
+    case "added":
+      return `Candidatura pelo WhatsApp: o ONE pôs a pessoa na seleção ${ofVacancy}, em Equipe, Vagas.`;
+    case "already":
+      return `Candidatura pelo WhatsApp: a pessoa já estava na seleção ${ofVacancy}.`;
+    case "closed":
+      return `A pessoa quer ${vacancy}, que fechou antes de o ONE pôr na seleção.`;
+    case "bad_name":
+      return `A pessoa quer ${vacancy}, e o ONE não pôs na seleção: o nome do WhatsApp dela não serve como nome.`;
+    case "bad_phone":
+      return `A pessoa quer ${vacancy}, e o ONE não pôs na seleção: o número dela não serve como telefone.`;
+    case "unsure":
+      return "A pessoa quer trabalhar no escritório e não disse em qual das vagas abertas, nem depois de o ONE perguntar.";
+    default:
+      return `A pessoa quer ${vacancy}, e o ONE não conseguiu pôr na seleção agora.`;
+  }
 }
 
 /** What the team reads in the panel when a person continues: the way, the area and what the person needs. */

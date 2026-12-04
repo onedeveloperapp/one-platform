@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   type Attendance,
   attendanceOf,
+  candidateOutcomeOf,
   greetingText,
   type LawAreaInfo,
   listOf,
   notAttendedText,
+  type OpenVacancy,
   ownAreaKey,
   personReason,
   routeInput,
@@ -14,6 +16,10 @@ import {
   type RouteReading,
   routeReadingOf,
   routeStateOf,
+  vacancyKey,
+  vacancyReason,
+  vacancyReceivedText,
+  vacancyWhichText,
 } from "@/lib/conversations/routing";
 import { eventWords, type ThreadEvent, TOLD_WAYS } from "@/lib/whatsapp/conversations";
 
@@ -47,6 +53,7 @@ const firm = (over: Partial<Attendance> = {}): Attendance => ({
 const read = (over: Partial<RouteReading>): RouteReading => ({
   subject: "area",
   area: null,
+  vacancy: null,
   summary: null,
   sure: true,
   ...over,
@@ -149,10 +156,11 @@ describe("the readings", () => {
   it("reads the task's answer, the area only for an area, and never a mark as the summary", () => {
     expect(
       routeReadingOf({ assunto: "area", area: " Familia ", resumo: "quer  se divorciar", certeza: "alta" }),
-    ).toEqual({ subject: "area", area: "familia", summary: "quer se divorciar", sure: true });
+    ).toEqual({ subject: "area", area: "familia", vacancy: null, summary: "quer se divorciar", sure: true });
     expect(routeReadingOf({ assunto: "processo", area: "familia", resumo: "[nome 1]", certeza: "baixa" })).toEqual({
       subject: "processo",
       area: null,
+      vacancy: null,
       summary: null,
       sure: false,
     });
@@ -179,8 +187,13 @@ describe("the readings", () => {
       modules: ["direito-do-passageiro"],
     });
     expect(attendanceOf({ ok: false })).toBeNull();
-    expect(routeStateOf({ greeted: true, asked: "familia" })).toEqual({ greeted: true, asked: "familia" });
-    expect(routeStateOf(null)).toEqual({ greeted: false, asked: null });
+    expect(routeStateOf({ greeted: true, asked: "familia" })).toEqual({
+      greeted: true,
+      asked: "familia",
+      vacancy: null,
+    });
+    expect(routeStateOf(null)).toEqual({ greeted: false, asked: null, vacancy: null });
+    expect(routeStateOf({ asked: "vaga", vacancy: "v1" })).toEqual({ greeted: false, asked: "vaga", vacancy: "v1" });
   });
 
   it("hands the model the areas ONE knows and the firm's own, and the messages masked", () => {
@@ -252,5 +265,82 @@ describe("the thread's words of a new contact's way", () => {
     // A person called and a conversation set aside are told by their own events.
     expect(TOLD_WAYS).not.toContain("person");
     expect(TOLD_WAYS).not.toContain("aside");
+  });
+});
+
+describe("who wants an open vacancy (0334)", () => {
+  const LAWYER: OpenVacancy = { id: "0a1b2c3d-0000-4000-8000-000000000001", title: "Advogado trabalhista" };
+  const INTERN: OpenVacancy = { id: "4e5f6a7b-0000-4000-8000-000000000002", title: "Estagiário" };
+  const job = (over: Partial<RouteReading> = {}) => read({ subject: "vaga", ...over });
+
+  it("takes the vacancy the person named, or the only one open, to its selection", () => {
+    expect(routeOf(job({ vacancy: vacancyKey(INTERN) }), firm(), FRESH, LAW, [LAWYER, INTERN])).toEqual({
+      way: "vacancy",
+      vacancy: INTERN,
+    });
+    expect(routeOf(job(), firm(), FRESH, LAW, [LAWYER])).toEqual({ way: "vacancy", vacancy: LAWYER });
+    // A key that is no open vacancy is never taken as one.
+    expect(routeOf(job({ vacancy: "vaga-ffffffff" }), firm(), FRESH, LAW, [LAWYER])).toEqual({
+      way: "vacancy",
+      vacancy: LAWYER,
+    });
+  });
+
+  it("asks once which among several, and leaves it to the team after", () => {
+    expect(routeOf(job(), firm(), FRESH, LAW, [LAWYER, INTERN])).toEqual({
+      way: "vacancy_ask",
+      vacancies: [LAWYER, INTERN],
+    });
+    expect(routeOf(job(), firm(), { greeted: false, asked: "vaga" }, LAW, [LAWYER, INTERN])).toEqual({
+      way: "vacancy_unsure",
+    });
+  });
+
+  it("reads a wish to work with no vacancy open as nothing of a client, and a doubt as a person's", () => {
+    expect(routeOf(job(), firm(), FRESH, LAW, [])).toEqual({ way: "aside" });
+    expect(routeOf(job({ sure: false }), firm(), FRESH, LAW, [LAWYER])).toMatchObject({
+      way: "person",
+      topic: "unsure",
+    });
+    expect(routeOf(job(), firm({ attends: false }), FRESH, LAW, [LAWYER])).toEqual({ way: "closed" });
+  });
+
+  it("reads the vacancy's key, and never keeps a candidate's words as a summary", () => {
+    expect(
+      routeReadingOf({ assunto: "vaga", area: "x", vaga: " VAGA-0A1B2C3D ", resumo: "sou advogada", certeza: "alta" }),
+    ).toEqual({ subject: "vaga", area: null, vacancy: "vaga-0a1b2c3d", summary: null, sure: true });
+    expect(
+      routeReadingOf({ assunto: "area", area: "familia", vaga: "vaga-0a1b2c3d", resumo: "", certeza: "alta" }),
+    ).toMatchObject({ vacancy: null });
+    expect(vacancyKey(LAWYER)).toBe("vaga-0a1b2c3d");
+  });
+
+  it("hands the model the open vacancies by key and title only", () => {
+    const input = routeInput({ firm: "Souza", messages: [] }, firm(), LAW, [LAWYER]);
+    expect(input.vagas_abertas).toEqual([{ chave: "vaga-0a1b2c3d", titulo: "Advogado trabalhista" }]);
+    expect(routeInput({ firm: "Souza", messages: [] }, firm(), LAW).vagas_abertas).toEqual([]);
+  });
+
+  it("reads what the selection answered, a bad phone apart from a bad name", () => {
+    expect(candidateOutcomeOf({ ok: true, code: "added", id: "c" })).toBe("added");
+    expect(candidateOutcomeOf({ ok: false, code: "already_applied" })).toBe("already");
+    expect(candidateOutcomeOf({ ok: false, code: "vacancy_not_open" })).toBe("closed");
+    expect(candidateOutcomeOf({ ok: false, code: "invalid_data", field: "name" })).toBe("bad_name");
+    expect(candidateOutcomeOf({ ok: false, code: "invalid_data", field: "phone" })).toBe("bad_phone");
+    expect(candidateOutcomeOf(null)).toBe("failed");
+  });
+
+  it("writes the firm's default words and the team's reason with no dash and no exclamation mark", () => {
+    expect(vacancyWhichText(["Advogado trabalhista", "Estagiário"])).toContain("Advogado trabalhista e Estagiário");
+    expect(vacancyReason("added", "Estagiário")).toContain("seleção da vaga Estagiário");
+    const words = [
+      vacancyReceivedText("Estagiário"),
+      vacancyWhichText(["A", "B"]),
+      ...(["added", "already", "closed", "bad_name", "bad_phone", "failed", "unsure"] as const).map((outcome) =>
+        vacancyReason(outcome, "Estagiário"),
+      ),
+      vacancyReason("failed", null),
+    ].join(" ");
+    expect(words).not.toMatch(/[—–!]/);
   });
 });

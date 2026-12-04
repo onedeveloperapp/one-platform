@@ -344,8 +344,11 @@ export type ThreadEvent = {
   note?: string | null;
 };
 
-/** The ways of a new contact the thread tells: a person called or a conversation set aside tell themselves. */
-export const TOLD_WAYS = ["greet", "ask", "decline", "closed"] as const;
+/**
+ * The ways of a new contact the thread tells: a person called or a conversation set aside tell themselves, and so
+ * does a vacancy's selection, by the conversation set aside with its reason (0334); the question of which, here.
+ */
+export const TOLD_WAYS = ["greet", "ask", "decline", "closed", "vacancy_ask"] as const;
 
 /**
  * The words of each event of a conversation, with what they name; `paperKey` is the name of a paper ONE
@@ -409,9 +412,11 @@ export function eventWords(event: ThreadEvent): {
           ? { key: "inbox-event-routed-decline", values: { area: event.reason ?? "" } }
           : event.way === "closed"
             ? { key: "inbox-event-routed-closed", values: {} }
-            : event.reason
-              ? { key: "inbox-event-routed-ask-area", values: { area: event.reason } }
-              : { key: "inbox-event-routed-ask", values: {} };
+            : event.way === "vacancy_ask"
+              ? { key: "inbox-event-routed-vacancy-ask", values: {} }
+              : event.reason
+                ? { key: "inbox-event-routed-ask-area", values: { area: event.reason } }
+                : { key: "inbox-event-routed-ask", values: {} };
     case "set_aside":
       return { key: "inbox-event-set-aside", values: { reason: event.reason ?? "" } };
     case "came_from_ad":

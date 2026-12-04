@@ -12,8 +12,9 @@ import type { AiProviderName } from "@flyee/ai/types";
  * their yes; a no is kept kindly and a later word brings the offer back; a delay too short is told kindly and kept as
  * not qualified; and a word that is no problem with a flight goes the way of its subject (0257): a greeting is
  * greeted with the firm's areas, an area of the firm goes to a person with what the person needs, an area the firm
- * does not work in is refused kindly and set aside, what is nothing of a client is set aside unanswered, and nobody new
- * is answered by ONE while the firm never said its areas.
+ * does not work in is refused kindly and set aside, what is nothing of a client is set aside unanswered, somebody who
+ * wants the firm's open vacancy goes to its selection with their WhatsApp name and number and is answered in the firm's
+ * words (0334), and nobody new is answered by ONE while the firm never said its areas.
  *
  * It runs only when a migrated database is at hand (`npm run test:db:roundtrip`); otherwise it is skipped.
  *
@@ -69,6 +70,7 @@ const HELO = "5500988880014";
 const IVO = "5500988880015";
 const JOANA = "5500988880016";
 const KAIO = "5500988880017";
+const LIA = "5500988880018";
 let numberId = "";
 
 async function call(name: string, args: Row): Promise<Row> {
@@ -569,6 +571,37 @@ describe.skipIf(!DB_URL)("any passenger on the firm's WhatsApp", () => {
     expect(await takeConversationTurns(backend() as never)).toMatchObject({ claimed: 1, answered: 0, failed: 0 });
     expect(await sentTo(HELO)).toEqual([]);
     expect(await state(HELO)).toMatchObject({ agent: "person", called: false });
+
+    // Somebody who wants the firm's only open vacancy (0334): to its selection, never to the funnel, answered in the
+    // firm's words, and left to the team with no urgency; the model was handed the vacancy by its key and title.
+    const [vacancy] = await sql.unsafe(
+      `insert into public.vacancies (org_id, title, status, opened_at, public_token, rule_version)
+       values ($1, 'Estagiário', 'open', now(), 'vaga-entrada-0334-inventada', 'vaga-v1') returning id`,
+      [FIRM],
+    );
+    model.route = () => ({ assunto: "vaga", area: "", vaga: "", resumo: "", certeza: "alta" });
+    await writes(LIA, "Vi que vocês procuram estagiário, ainda dá para me candidatar?");
+    expect(await takeConversationTurns(backend() as never)).toMatchObject({ claimed: 1, answered: 1, failed: 0 });
+    expect(
+      model.briefings.some((briefing) => briefing.includes("vagas_abertas") && briefing.includes("Estagiário")),
+    ).toBe(true);
+    expect(await sentTo(LIA)).toEqual([
+      "Obrigado pelo interesse na vaga Estagiário. Seu contato entrou na seleção do escritório, e alguém do time responde por aqui. Se quiser, mande aqui o seu currículo em PDF.",
+    ]);
+    expect(await state(LIA)).toMatchObject({ agent: "person", called: false, route: { vacancy: vacancy!.id } });
+    expect(
+      await sql.unsafe(`select name, phone, source, stage from public.candidates where vacancy_id = $1`, [vacancy!.id]),
+    ).toEqual([{ name: "Passageiro", phone: LIA, source: "whatsapp", stage: expect.any(String) }]);
+    expect(
+      await sql.unsafe(
+        `select data ->> 'reason' as reason from public.wa_conversation_events e join public.wa_conversations c
+           on c.id = e.conversation_id where c.org_id = $1 and c.contact_wa_id = $2 and e.kind = 'set_aside'`,
+        [FIRM, LIA],
+      ),
+    ).toEqual([
+      { reason: "Candidatura pelo WhatsApp: o ONE pôs a pessoa na seleção da vaga Estagiário, em Equipe, Vagas." },
+    ]);
+    await sql.unsafe(`update public.vacancies set status = 'closed', closed_at = now() where id = $1`, [vacancy!.id]);
 
     // While the firm never said its areas, and ONE never attended for it, a person answers anybody new.
     await sql.unsafe(`update public.organizations set operation_answered_at = null where id = '${FIRM}'`);
