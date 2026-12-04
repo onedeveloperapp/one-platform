@@ -81,6 +81,11 @@ export async function readMarketDays(
   return counts;
 }
 
+/** Lawsuits a call of `refresh_case_forecasts`, kept well under the API's statement limit of eight seconds. */
+const FORECASTS_PER_CALL = 3;
+/** How long a run keeps calling it; what is left is due on the next run, half an hour on. */
+const FORECASTS_RUN_MS = 20_000;
+
 export const marketSweeps: Sweep[] = [
   {
     // The market's decisions, a few days a run (0190): the clock's alone, where the switch is on. Every five minutes
@@ -95,9 +100,19 @@ export const marketSweeps: Sweep[] = [
     key: "case-forecasts",
     when: { every: 30 },
     run: async (service) => {
-      const { data, error } = await service.rpc("refresh_case_forecasts", { target_limit: 40 });
-      if (error) throw new Error("refresh_case_forecasts failed");
-      return { read: Number(data) || 0 };
+      // A few lawsuits a call, called again while the run has time: each forecast takes half a second to two, and the
+      // API's eight seconds a statement roll back a call whole. One call of forty refreshed nothing from 2026-12-03 on,
+      // once 23 lawsuits were due together and their call took 8.5 seconds, again every half hour.
+      const started = Date.now();
+      let read = 0;
+      for (;;) {
+        const { data, error } = await service.rpc("refresh_case_forecasts", { target_limit: FORECASTS_PER_CALL });
+        if (error) throw new Error("refresh_case_forecasts failed");
+        const done = Number(data) || 0;
+        read += done;
+        if (done < FORECASTS_PER_CALL || Date.now() - started > FORECASTS_RUN_MS) break;
+      }
+      return { read };
     },
   },
 ];
