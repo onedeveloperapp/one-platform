@@ -1,3 +1,5 @@
+import { type ConversationMeeting, isMeetingMark, meetingForModel, type MeetingMark } from "./meetings";
+
 import { firstNameOf } from "@/lib/cases/cases";
 import { maskIdentifiers } from "@/lib/cases/drafts";
 import { lawyerExplains } from "@flyee/rules/outcome";
@@ -157,6 +159,15 @@ export type ModelAnswer = {
   intent: "sim" | "nao" | "parar" | "documentos" | "pergunta" | "outra";
   reply: string | null;
   callPerson: string | null;
+  /**
+   * Whether the person wants to talk with a lawyer, and whether that stops the rest (`reuniao`, 0350): "nao" when the
+   * model said nothing of it, as a model of a version before 0350 does.
+   */
+  meeting: MeetingMark;
+  /** What the person wants to talk about, in a few words, for the lawyer (`motivo_reuniao`). */
+  meetingSubject: string | null;
+  /** The case the meeting is about, by its number, when the person has more than one (`caso_reuniao`). */
+  meetingCase: number | null;
 };
 
 const INTENTS: readonly ModelAnswer["intent"][] = ["sim", "nao", "parar", "documentos", "pergunta", "outra"];
@@ -168,7 +179,18 @@ export function modelAnswerOf(output: unknown): ModelAnswer | null {
   const reply = typeof row.resposta === "string" && row.resposta.trim() ? row.resposta : null;
   const callPerson =
     typeof row.chamar_pessoa === "string" && row.chamar_pessoa.trim() ? row.chamar_pessoa.trim() : null;
-  return { intent: row.intencao as ModelAnswer["intent"], reply, callPerson };
+  const meetingSubject =
+    typeof row.motivo_reuniao === "string" && row.motivo_reuniao.trim()
+      ? row.motivo_reuniao.trim().slice(0, 200)
+      : null;
+  return {
+    intent: row.intencao as ModelAnswer["intent"],
+    reply,
+    callPerson,
+    meeting: isMeetingMark(row.reuniao) ? row.reuniao : "nao",
+    meetingSubject,
+    meetingCase: typeof row.caso_reuniao === "number" && Number.isInteger(row.caso_reuniao) ? row.caso_reuniao : null,
+  };
 }
 
 /**
@@ -217,6 +239,8 @@ export type TurnContext = {
    * conversation answers "como está o meu processo" only with it.
    */
   courses?: CaseCourse[];
+  /** The meeting set with a lawyer, the times offered and the cases paused (0350), read with the turn. */
+  meeting?: ConversationMeeting;
 };
 
 /**
@@ -526,9 +550,11 @@ export function modelInput(context: TurnContext): Record<string, unknown> {
         etapa: item.status,
         link_enviado: item.linkSent,
         cliente_terminou_o_link: item.clientFinished,
+        ...(context.meeting?.paused.includes(item.seq) ? { pausado: true } : {}),
         ...(course ? { o_que_o_link_mostra: course.facts } : {}),
       };
     }),
+    ...(context.meeting ? meetingForModel(context.meeting) : {}),
     mensagens: context.messages.map((message) => ({
       quem: message.author,
       tipo: message.kind,

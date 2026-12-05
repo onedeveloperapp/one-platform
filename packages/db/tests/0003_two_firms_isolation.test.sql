@@ -685,6 +685,15 @@ insert into public.funnel_card_events (org_id, card_id, kind) values
 insert into public.funnel_follows (conversation_id, org_id) values
   ('f2000000-0000-4000-8000-00000000000a', 'b1000000-0000-4000-8000-00000000000a'),
   ('f2000000-0000-4000-8000-00000000000b', 'b1000000-0000-4000-8000-00000000000b');
+-- A meeting of each firm's client with a lawyer, and the case it paused (0350).
+insert into public.client_meetings (id, org_id, conversation_id, case_id, status, blocks) values
+  ('a3500000-0000-4000-8000-0000000000ea', 'b1000000-0000-4000-8000-00000000000a', 'f2000000-0000-4000-8000-00000000000a',
+   'a3000000-0000-4000-8000-00000000000a', 'to_person', true),
+  ('a3500000-0000-4000-8000-0000000000eb', 'b1000000-0000-4000-8000-00000000000b', 'f2000000-0000-4000-8000-00000000000b',
+   'a3000000-0000-4000-8000-00000000000b', 'to_person', true);
+insert into public.case_pauses (org_id, case_id, meeting_id) values
+  ('b1000000-0000-4000-8000-00000000000a', 'a3000000-0000-4000-8000-00000000000a', 'a3500000-0000-4000-8000-0000000000ea'),
+  ('b1000000-0000-4000-8000-00000000000b', 'a3000000-0000-4000-8000-00000000000b', 'a3500000-0000-4000-8000-0000000000eb');
 insert into public.firm_signers (org_id, user_id) values
   ('b1000000-0000-4000-8000-00000000000a', 'a1000000-0000-4000-8000-000000000001'),
   ('b1000000-0000-4000-8000-00000000000b', 'a1000000-0000-4000-8000-000000000004');
@@ -925,8 +934,8 @@ select is(
   array[
     'admin_complaints', 'agenda_digests', 'agenda_preferences', 'ai_runs', 'approvals', 'audit_events', 'bill_reminders', 'billing_operations', 'candidate_comments', 'candidate_events', 'candidate_marks', 'candidates', 'case_advances', 'case_costs', 'case_document_answers', 'case_documents',
     'case_draft_citations', 'case_draft_versions', 'case_drafts', 'case_events', 'case_fee_splits', 'case_fees', 'case_forecasts', 'case_interview_answers', 'case_interviews',
-    'case_papers', 'case_parties', 'case_statements', 'case_tasks',
-    'case_weather', 'cases', 'certificate_inventory', 'chatwoot_room_members', 'chatwoot_rooms', 'civil_court_answers', 'client_consents', 'client_links', 'client_notices', 'client_payment_accounts', 'closing_goals', 'connections',
+    'case_papers', 'case_parties', 'case_pauses', 'case_statements', 'case_tasks',
+    'case_weather', 'cases', 'certificate_inventory', 'chatwoot_room_members', 'chatwoot_rooms', 'civil_court_answers', 'client_consents', 'client_links', 'client_meetings', 'client_notices', 'client_payment_accounts', 'closing_goals', 'connections',
     'consent_acceptances', 'court_login_uses',
     'deadlines', 'djen_captures', 'djen_case_reads', 'dossiers', 'draft_templates', 'entitlement_grants', 'extension_links', 'fee_terms', 'files', 'filing_access_asks', 'filing_batch_notices', 'filing_batches', 'filing_lookup_asks', 'filing_lookups', 'filing_package_items', 'filing_packages',
     'filing_receipts', 'filing_submissions', 'filing_waits_reminders', 'finance_access', 'finance_accountants', 'finance_accounts', 'finance_bill_payments', 'finance_bills', 'finance_budgets', 'finance_categories', 'finance_closings', 'finance_cost_centers', 'finance_entries', 'finance_imports', 'finance_invoices', 'finance_package_sends', 'finance_receipts', 'finance_rules', 'finance_series',
@@ -1104,9 +1113,9 @@ select is(
    from pg_temp.firm_rows('b1000000-0000-4000-8000-00000000000a') where visible > 0),
   array[
     'admin_complaints', 'ai_runs', 'approvals', 'case_advances', 'case_costs', 'case_document_answers', 'case_documents', 'case_draft_citations', 'case_draft_versions',
-    'case_drafts', 'case_events', 'case_forecasts', 'case_interview_answers', 'case_interviews', 'case_papers', 'case_parties', 'case_statements', 'case_tasks',
+    'case_drafts', 'case_events', 'case_forecasts', 'case_interview_answers', 'case_interviews', 'case_papers', 'case_parties', 'case_pauses', 'case_statements', 'case_tasks',
     'case_weather', 'cases', 'certificate_inventory', 'civil_court_answers', 'client_consents',
-    'client_links', 'client_notices', 'closing_goals',
+    'client_links', 'client_meetings', 'client_notices', 'closing_goals',
     'consent_acceptances', 'deadlines', 'djen_captures', 'djen_case_reads', 'dossiers', 'draft_templates', 'entitlement_grants', 'files',
     'filing_access_asks', 'filing_batch_notices', 'filing_batches', 'filing_lookup_asks', 'filing_lookups', 'filing_package_items', 'filing_packages',
     'filing_receipts', 'filing_submissions', 'filing_waits_reminders', 'finance_access', 'firm_area_script_requests', 'firm_area_scripts', 'firm_areas', 'firm_attendants', 'firm_autonomy', 'firm_brands', 'firm_calendars', 'firm_claim_defaults', 'firm_colleague_areas', 'firm_colleagues', 'firm_filing_ways', 'firm_marketing_terms', 'firm_message_texts', 'firm_modules', 'firm_notice_kinds', 'firm_operations', 'firm_personalities', 'firm_personality_requests', 'firm_personality_uses', 'firm_referrals', 'firm_settlement_floors', 'firm_signers', 'flight_alerts', 'flight_checks', 'flight_segments', 'free_justice_answers', 'funnel_card_events', 'funnel_cards', 'funnel_loss_reasons', 'funnel_stages', 'hearing_briefs', 'hearing_contacts', 'hearing_reports', 'hearing_staff_messages', 'hearings', 'import_batches',
@@ -1147,8 +1156,8 @@ select is(
   array[
     'admin_complaints', 'agenda_digests', 'agenda_preferences', 'ai_runs', 'approvals', 'audit_events', 'bill_reminders', 'billing_operations', 'candidate_comments', 'candidate_events', 'candidate_marks', 'candidates', 'case_advances', 'case_costs', 'case_document_answers', 'case_documents',
     'case_draft_citations', 'case_draft_versions', 'case_drafts', 'case_events', 'case_fee_splits', 'case_fees', 'case_forecasts', 'case_interview_answers', 'case_interviews',
-    'case_papers', 'case_parties', 'case_statements', 'case_tasks',
-    'case_weather', 'cases', 'certificate_inventory', 'chatwoot_room_members', 'chatwoot_rooms', 'civil_court_answers', 'client_consents', 'client_links', 'client_notices', 'client_payment_accounts', 'closing_goals', 'connections',
+    'case_papers', 'case_parties', 'case_pauses', 'case_statements', 'case_tasks',
+    'case_weather', 'cases', 'certificate_inventory', 'chatwoot_room_members', 'chatwoot_rooms', 'civil_court_answers', 'client_consents', 'client_links', 'client_meetings', 'client_notices', 'client_payment_accounts', 'closing_goals', 'connections',
     'consent_acceptances', 'court_login_uses',
     'deadlines', 'djen_captures', 'djen_case_reads', 'dossiers', 'draft_templates', 'entitlement_grants', 'extension_links', 'fee_terms', 'files', 'filing_access_asks', 'filing_batch_notices', 'filing_batches', 'filing_lookup_asks', 'filing_lookups', 'filing_package_items', 'filing_packages',
     'filing_receipts', 'filing_submissions', 'filing_waits_reminders', 'finance_access', 'finance_accountants', 'finance_accounts', 'finance_bill_payments', 'finance_bills', 'finance_budgets', 'finance_categories', 'finance_closings', 'finance_cost_centers', 'finance_entries', 'finance_imports', 'finance_invoices', 'finance_package_sends', 'finance_receipts', 'finance_rules', 'finance_series',

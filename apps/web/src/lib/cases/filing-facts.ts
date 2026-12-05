@@ -68,9 +68,10 @@ export type FilingReceipt = { id: string; cnj: string; filedOn: string };
 
 /**
  * What holds a package itself (0288, `filing_package_hold`), apart from what holds its lawsuit: built for the lawsuit
- * as it was, or a contact the court's screen asks that the case lacks.
+ * as it was, a contact the court's screen asks that the case lacks, or its case paused until a meeting with the
+ * client (0351).
  */
-const PACKAGE_HELD = ["package_outdated", "contact_missing"] as const;
+const PACKAGE_HELD = ["package_outdated", "contact_missing", "case_paused"] as const;
 export type PackageHeld = (typeof PACKAGE_HELD)[number];
 const packageHeld = (code: string | undefined): PackageHeld | null =>
   (PACKAGE_HELD as readonly string[]).includes(code ?? "") ? (code as PackageHeld) : null;

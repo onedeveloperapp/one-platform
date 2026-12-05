@@ -351,6 +351,12 @@ export const EVENT_KEY: Record<string, string> = {
   oral_argument_decided: "case-event-oral-argument-decided",
   publication_action: "case-event-publication-action",
   referral_asked: "case-event-referral-asked",
+  // A meeting of the client with a lawyer, and the case paused until it (0350).
+  meeting_booked: "case-event-meeting-booked",
+  meeting_cancelled: "case-event-meeting-cancelled",
+  meeting_decided: "case-event-meeting-decided",
+  case_paused: "case-event-case-paused",
+  case_resumed: "case-event-case-resumed",
 };
 
 /** The words for a refusal the backend made by measuring a file (migration 0018), not a person. */

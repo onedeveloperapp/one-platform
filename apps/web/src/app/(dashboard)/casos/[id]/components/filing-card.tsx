@@ -55,6 +55,7 @@ import {
   mayBeAtCourt,
   PACKAGE_STATUS_KEY,
   type PackageStatus,
+  pauseHolds,
   sizeLabel,
 } from "@/lib/cases/filing";
 import {
@@ -118,7 +119,8 @@ type PackageHold = {
 function holdOf(state: Ready, proceeding: CaseProceeding, filing: CaseFiling | null): PackageHold | null {
   if (!filing || filing.status !== "ready" || proceeding.status !== "planned") return null;
   const outdated = filingOutdated(filing, proceeding, state.documents);
-  const blocked = filing.blocker !== null;
+  // A case paused until a meeting with the client holds its packages too (0351): never said ready to file.
+  const blocked = filing.blocker !== null || pauseHolds(filing.held, filing.byOne?.submission?.status);
   const signing =
     filing.signature.takesSigned && filing.signature.status !== null && filing.signature.status !== "signed";
   const lacks =
@@ -596,8 +598,15 @@ function Lawsuit({
   // Who signs the lawsuit, as the database counts it: named on it, and a partner or a lawyer of the firm.
   const viewerSigns = signature?.viewerSigns === true && state.lawyer;
   const viewerSigned = signature?.viewerSigned === true && viewerSigns;
+  // The case is paused until a meeting with the client (0351): ONE neither signs nor files its package until the pause
+  // ends, while a receipt of a lawsuit a lawyer filed by hand is still taken.
+  const paused =
+    filing !== null &&
+    pauseHolds(filing.held, filing.byOne?.submission?.status) &&
+    (filing.status === "ready" || filing.status === "requested") &&
+    proceeding.status === "planned";
   // Files to be built again, or that nothing may file now, are neither signed nor sent.
-  const held = outdated || blocked;
+  const held = outdated || blocked || paused;
   // Only the lawyer whose certificate signed the files takes the .p7s out of ONE, to file them.
   const ownSignedFiles = signedFiles && viewerSigned && writable && !held;
   const stepsFiles: FilingFiles = !signature?.takesSigned ? "court" : ownSignedFiles ? "signed" : "sign_first";
@@ -827,6 +836,17 @@ function Lawsuit({
       ) : null}
       {blocked && showPackage && filing?.blocker ? (
         <StateLine tone="attention">{t("filing-blocked", { reason: t(caseErrorKey(filing.blocker)) })}</StateLine>
+      ) : paused && showPackage ? (
+        <StateLine
+          tone="waiting"
+          action={
+            <Button variant="text" size="small" href="#case-meeting" LinkComponent={Link}>
+              {t("filing-paused-see")}
+            </Button>
+          }
+        >
+          {t("filing-paused")}
+        </StateLine>
       ) : null}
       {filing?.status === "ready" && showPackage && signature?.takesSigned ? (
         <SignatureBlock

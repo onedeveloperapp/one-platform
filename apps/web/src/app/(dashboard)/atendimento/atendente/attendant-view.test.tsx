@@ -89,10 +89,22 @@ const ready = (overrides: Partial<Extract<AttendantState, { kind: "ready" }>> = 
       minutes: 30,
       gap: 0,
       spans: [1, 3, 5].map((weekday) => ({ weekday, from: "14:00", to: "18:00" })),
+      mode: "office",
+      room: null,
     },
-    { userId: "u-paulo", name: "Paulo Sena", partner: false, minutes: 30, gap: 0, spans: [] },
+    {
+      userId: "u-paulo",
+      name: "Paulo Sena",
+      partner: false,
+      minutes: 30,
+      gap: 0,
+      spans: [],
+      mode: "call",
+      room: null,
+    },
   ],
   office: { from: "08:00", to: "18:00", saturdays: false },
+  officeAddress: true,
   testCases: [{ id: "case-41", seq: 41, client: "Lúcia" }],
   ...overrides,
 });
@@ -183,7 +195,9 @@ describe("the Atendente page", () => {
 
   it("says each lawyer's week in one line, and who receives no meeting", () => {
     render(<Screen state={ready()} tab="horarios" />);
-    expect(screen.getByText("Sociedade · seg, qua e sex, das 14h às 18h · reunião de 30 min")).toBeTruthy();
+    expect(
+      screen.getByText("Sociedade · seg, qua e sex, das 14h às 18h · reunião de 30 min, no escritório"),
+    ).toBeTruthy();
     expect(screen.getByText("Advocacia · sem horário: o atendente não marca reunião")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Mudar o horário de Ana Souza" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Dar horário a Paulo Sena" })).toBeTruthy();

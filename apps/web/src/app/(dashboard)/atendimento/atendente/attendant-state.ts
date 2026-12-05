@@ -51,6 +51,9 @@ export type AttendantReferral = {
 
 export type MeetingSpanView = { weekday: number; from: string; to: string };
 
+/** How a lawyer meets a client (0350): a call on the firm's WhatsApp, their video room, or the firm's office. */
+export type MeetingMode = "call" | "video" | "office";
+
 export type AttendantLawyer = {
   userId: string;
   name: string;
@@ -58,6 +61,9 @@ export type AttendantLawyer = {
   minutes: number;
   gap: number;
   spans: MeetingSpanView[];
+  mode: MeetingMode;
+  /** The address of their video room, for a video meeting. */
+  room: string | null;
 };
 
 export type AttendantState =
@@ -86,6 +92,8 @@ export type AttendantState =
       decisions: AutonomyDecisionView[] | null;
       lawyers: AttendantLawyer[] | null;
       office: { from: string; to: string; saturdays: boolean } | null;
+      /** Whether the firm's office has its address in ONE: a meeting at the office tells the client where to go. */
+      officeAddress: boolean;
       testCases: { id: string; seq: number; client: string }[];
     }
   | { kind: "no-firm" }
@@ -127,6 +135,7 @@ export async function loadAttendant(): Promise<AttendantState> {
     settings,
     hours,
     operation,
+    address,
   ] = await Promise.all([
     db.rpc("manages_attendant", { target_org: org }),
     db.rpc("decides_for_firm", { target_org: org }),
@@ -157,9 +166,13 @@ export async function loadAttendant(): Promise<AttendantState> {
     readFirmMessages().catch(() => null),
     db.rpc("firm_autonomy", { target_org: org }),
     db.rpc("firm_team", { target_org: org }),
-    db.from("meeting_settings").select("user_id, meeting_minutes, gap_minutes").eq("org_id", org),
+    db
+      .from("meeting_settings")
+      .select("user_id, meeting_minutes, gap_minutes, meeting_mode, video_link")
+      .eq("org_id", org),
     db.from("meeting_hours").select("user_id, weekday, starts_at, ends_at").eq("org_id", org).order("starts_at"),
     db.from("firm_operations").select("hours_from, hours_to, saturdays").eq("org_id", org).maybeSingle(),
+    db.from("organizations").select("office_street, office_city").eq("id", org).maybeSingle(),
   ]);
 
   const supportVisit = cookieStore.has(IMPERSONATION_MARKER_COOKIE);
@@ -233,7 +246,13 @@ export async function loadAttendant(): Promise<AttendantState> {
   const teamRows = (team.error ? null : (team.data ?? [])) as
     | { user_id: string; display_name: string | null; email: string | null; firm_function: string | null }[]
     | null;
-  const settingRows = (settings.data ?? []) as { user_id: string; meeting_minutes: number; gap_minutes: number }[];
+  const settingRows = (settings.data ?? []) as {
+    user_id: string;
+    meeting_minutes: number;
+    gap_minutes: number;
+    meeting_mode: string | null;
+    video_link: string | null;
+  }[];
   const hourRows = (hours.data ?? []) as { user_id: string; weekday: number; starts_at: string; ends_at: string }[];
   const lawyers: AttendantLawyer[] | null =
     teamRows === null || settings.error || hours.error
@@ -242,12 +261,16 @@ export async function loadAttendant(): Promise<AttendantState> {
           .filter((person) => person.firm_function === "socio" || person.firm_function === "advogado")
           .map((person) => {
             const own = settingRows.find((row) => row.user_id === person.user_id);
+            const mode: MeetingMode =
+              own?.meeting_mode === "video" ? "video" : own?.meeting_mode === "office" ? "office" : "call";
             return {
               userId: person.user_id,
               name: person.display_name?.trim() || person.email?.split("@")[0] || "",
               partner: person.firm_function === "socio",
               minutes: own?.meeting_minutes ?? 30,
               gap: own?.gap_minutes ?? 0,
+              mode,
+              room: own?.video_link ?? null,
               spans: hourRows
                 .filter((row) => row.user_id === person.user_id)
                 .map((row) => ({ weekday: row.weekday, from: clock(row.starts_at), to: clock(row.ends_at) }))
@@ -318,6 +341,10 @@ export async function loadAttendant(): Promise<AttendantState> {
       office?.hours_from && office.hours_to
         ? { from: clock(office.hours_from), to: clock(office.hours_to), saturdays: office.saturdays === true }
         : null,
+    officeAddress: Boolean(
+      (address.data as { office_street: string | null; office_city: string | null } | null)?.office_street &&
+        (address.data as { office_city: string | null } | null)?.office_city,
+    ),
     testCases,
   };
 }

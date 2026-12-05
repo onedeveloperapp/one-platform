@@ -25,6 +25,7 @@ import type { ResidenceView } from "@/lib/cases/residence";
 import type { Ceiling, LawyerCauses, WeatherAssessment } from "@/lib/cases/rules";
 import type { CaseAudio, CaseComplaint, CaseStatement } from "@/lib/cases/statement-facts";
 import type { ComplaintChannel } from "@/lib/cases/statements";
+import type { CaseMeetings } from "@/lib/conversations/meetings";
 import type { LawsuitAmount } from "@/lib/courts/amount";
 import type { CourseFacts } from "@/lib/courts/course-facts";
 import type { JudgmentSession } from "@/lib/courts/sessions";
@@ -343,6 +344,8 @@ export type CaseState =
       signatureAccount: SignatureAccount | null;
       /** The case's tasks and POPs (0320); null when they could not be read. */
       tasks: CaseTasks | null;
+      /** The case's meetings with its client and its pause (0350); null when they could not be read. */
+      meetings: CaseMeetings | null;
       /** What ONE proposes on the case's confirmed deadlines (0320): the POP of each one's act, with its days. */
       popProposals: PopProposal[];
       /** Who is looking: a new task is theirs by default (0320). */

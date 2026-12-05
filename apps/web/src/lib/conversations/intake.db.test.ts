@@ -44,7 +44,12 @@ vi.mock("@flyee/ai/fake", async (original) => {
         model.briefings.push(briefing);
         if (briefing.includes("areas_do_direito")) return model.route(briefing);
         if (briefing.includes("fatos_anotados")) return model.intake(briefing);
-        return briefing.includes("regra_ate_agora") ? model.doubt(briefing) : model.conversation(briefing);
+        if (briefing.includes("regra_ate_agora")) return model.doubt(briefing);
+        const told = model.conversation(briefing);
+        // The conversation's answer since 0350 says whether the person asked for a lawyer: no, unless the test says.
+        return told && typeof told === "object" && "intencao" in told
+          ? { reuniao: "nao", motivo_reuniao: null, caso_reuniao: null, ...told }
+          : told;
       });
     }
   }

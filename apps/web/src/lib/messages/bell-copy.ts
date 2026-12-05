@@ -204,6 +204,23 @@ const ptBR = {
       : `${who} passou para você a conversa com ${contact}. Ela fica com você até alguém devolver ao ONE.`,
   }),
 
+  /**
+   * ONE booked a meeting of the reader's with a client, at a time the client chose of the reader's free ones (0350).
+   * `when` is already in words; `pausedSeq`, the case paused until then.
+   */
+  meetingBooked: (contact: string, when: string, pausedSeq: number | null, by: string | null = null): BellText => ({
+    title: "Uma reunião com você foi marcada",
+    body: `${by ? `${by} marcou a sua conversa com ${contact}` : `${contact} marcou uma conversa com você`}, ${when}.${
+      pausedSeq ? ` O caso nº ${pausedSeq} fica pausado até você dizer como ele segue.` : ""
+    }`,
+  }),
+
+  /** The client called off their meeting with the reader (0350). `when` is already in words. */
+  meetingCancelled: (contact: string, when: string): BellText => ({
+    title: "Uma reunião com você foi desmarcada",
+    body: `${contact} desmarcou a conversa de ${when}. O horário volta a ficar livre na sua agenda.`,
+  }),
+
   /** A colleague mentioned the reader in an internal note of a conversation (0327). */
   conversationMention: (who: string, contact: string): BellText => ({
     title: "Citaram você numa conversa",

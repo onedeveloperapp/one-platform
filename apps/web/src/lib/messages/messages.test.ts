@@ -43,6 +43,8 @@ const notices = (copy: BellCopy): Record<keyof BellCopy, BellText> => ({
     "Entre no sistema com o seu login, no Chrome da extensão do ONE: ela confere sozinha.",
   ),
   personCalled: copy.personCalled("Maria Exemplo", "A passageira quer falar com um advogado."),
+  meetingBooked: copy.meetingBooked("Maria Exemplo", "quinta-feira, 05/12/2030, às 10:00", 41, "Ana Lima"),
+  meetingCancelled: copy.meetingCancelled("Maria Exemplo", "quinta-feira, 05/12/2030, às 10:00"),
   conversationPassed: copy.conversationPassed("Ana Lima", "Maria Exemplo", "Ela pediu para falar sobre a audiência."),
   conversationYours: copy.conversationYours("Maria Exemplo"),
   conversationMention: copy.conversationMention("Ana Lima", "Maria Exemplo"),

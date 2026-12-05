@@ -363,6 +363,11 @@ export default function InboxView({ state }: { state: InboxState }) {
                     tasks={selected.tasks?.open ?? null}
                     writable={!ready.supportVisit}
                     onTask={(taskId) => setTaskPanel({ taskId })}
+                    meetings={selected.meetings}
+                    lawyers={ready.team
+                      .filter((person) => person.firmFunction === "socio" || person.firmFunction === "advogado")
+                      .map((person) => ({ id: person.id, name: person.name }))}
+                    onChanged={refresh}
                   />
                 </Box>
               ) : null}

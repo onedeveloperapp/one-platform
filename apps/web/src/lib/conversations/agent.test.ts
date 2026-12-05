@@ -103,6 +103,24 @@ describe("ONE in a conversation", () => {
       intent: "pergunta",
       reply: "Oi.",
       callPerson: null,
+      meeting: "nao",
+      meetingSubject: null,
+      meetingCase: null,
+    });
+    // Since 0350 it says whether the person wants to talk with a lawyer, and whether that stops the rest.
+    expect(
+      modelAnswerOf({
+        intencao: "outra",
+        resposta: "",
+        chamar_pessoa: null,
+        reuniao: "marcar_e_parar",
+        motivo_reuniao: "  antes de assinar a procuração ",
+        caso_reuniao: 41,
+      }),
+    ).toMatchObject({ meeting: "marcar_e_parar", meetingSubject: "antes de assinar a procuração", meetingCase: 41 });
+    expect(modelAnswerOf({ intencao: "outra", reuniao: "talvez", caso_reuniao: 4.5 })).toMatchObject({
+      meeting: "nao",
+      meetingCase: null,
     });
     expect(modelAnswerOf({ intencao: "outra coisa" })).toBeNull();
     expect(cleanReply("Claro! O escritório — que cuida do caso — responde já 😊")).toBe(

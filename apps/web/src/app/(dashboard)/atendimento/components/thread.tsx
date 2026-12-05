@@ -29,6 +29,7 @@ import NiMessageCross from "@/icons/nexture/ni-message-cross";
 import NiSendUpRight from "@/icons/nexture/ni-send-up-right";
 import NiUserCheck from "@/icons/nexture/ni-user-check";
 import { caseLabel, firstNameOf } from "@/lib/cases/cases";
+import { undoCasePause } from "@/lib/conversations/meeting-actions";
 import { notSentKey, type ReplyBlock, replyBlock } from "@/lib/conversations/reply";
 import { scopedHref } from "@/lib/modules/offer";
 import { markConversationRead, openMedia, setConversationAgent } from "@/lib/whatsapp/actions";
@@ -174,6 +175,31 @@ export default function Thread({
       .map((item) => ({ type: "unsent" as const, at: item.at, item })),
   ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : ORDER[a.type] - ORDER[b.type]));
   const waitingToGo = scheduled.filter((item) => item.status === "scheduled");
+
+  // A meeting with a lawyer (0350): the client's messages ONE read an ask in are marked, and the latest line that
+  // paused a case still paused offers to undo it.
+  const asked = new Map((selected.meetings?.asked ?? []).map((ask) => [ask.messageId, ask.blocks]));
+  const pausedNow = new Set((selected.meetings?.paused ?? []).map((pause) => pause.caseId));
+  const undoAt = new Map<string, string>();
+  for (const event of events) {
+    if (
+      event.caseId &&
+      pausedNow.has(event.caseId) &&
+      (event.kind === "case_paused" || (event.kind === "meeting_booked" && event.paused))
+    )
+      undoAt.set(event.caseId, event.id);
+  }
+  const undoEvents = new Set(undoAt.values());
+  const undoPause = async (caseId: string, seq: number | null) => {
+    setProblem(null);
+    const answer = await undoCasePause(caseId).catch(() => null);
+    if (!answer?.ok) {
+      setProblem(t(answer?.code === "not_allowed_in_support_session" ? "meeting-error-support" : "meeting-error"));
+      return;
+    }
+    setNotice(t("meeting-undone-notice", { seq: seq ?? 0 }));
+    onChanged();
+  };
 
   const lastKey =
     timeline.length > 0 ? `${timeline[timeline.length - 1].type}-${timeline[timeline.length - 1].at}` : null;
@@ -400,7 +426,20 @@ export default function Thread({
           ) : null}
           <Box component="ul" className="m-0 flex list-none flex-col gap-3 p-0">
             {timeline.map((item) => {
-              if (item.type === "event") return <EventLine key={`event-${item.event.id}`} event={item.event} />;
+              if (item.type === "event") {
+                const event = item.event;
+                return (
+                  <EventLine
+                    key={`event-${event.id}`}
+                    event={event}
+                    undo={
+                      !supportVisit && event.caseId && undoEvents.has(event.id)
+                        ? () => void undoPause(event.caseId as string, event.seq)
+                        : undefined
+                    }
+                  />
+                );
+              }
               if (item.type === "note")
                 return <NoteLine key={`note-${item.note.id}`} note={item.note} names={teamNames} />;
               if (item.type === "unsent") {
@@ -446,6 +485,9 @@ export default function Thread({
                     <>
                       <span>{message.momentLabel}</span>
                       {!fromFirm ? <span>{t("inbox-by-client")}</span> : null}
+                      {!fromFirm && asked.has(message.id) ? (
+                        <span>{t(asked.get(message.id) ? "inbox-meeting-mark-blocks" : "inbox-meeting-mark")}</span>
+                      ) : null}
                       {fromFirm && tookWords && byOne && !message.authorName ? (
                         <span>{t("inbox-answered-one", { time: tookWords })}</span>
                       ) : fromFirm && tookWords && !message.aiRun && message.authorName ? (
@@ -620,7 +662,7 @@ export default function Thread({
 }
 
 /** What ONE did, or who changed who answers, centred between the messages. */
-function EventLine({ event }: { event: ThreadEvent }) {
+function EventLine({ event, undo }: { event: ThreadEvent; undo?: () => void }) {
   const t = useTranslations("product");
   const words = eventWords(event);
   const opensCase = event.caseId && ["case_opened", "document_joined", "statement_joined"].includes(event.kind);
@@ -637,6 +679,19 @@ function EventLine({ event }: { event: ThreadEvent }) {
             >
               {t("inbox-event-open-case")}
             </Link>
+          </>
+        ) : null}
+        {undo ? (
+          <>
+            {" · "}
+            <Button
+              variant="text"
+              size="small"
+              onClick={undo}
+              className="text-text-primary min-w-0 p-0 align-baseline text-xs font-semibold underline underline-offset-2"
+            >
+              {t("inbox-event-undo-pause")}
+            </Button>
           </>
         ) : null}
         {" · "}

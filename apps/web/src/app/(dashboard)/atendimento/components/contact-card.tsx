@@ -1,6 +1,7 @@
 "use client";
 
 import { PersonRound } from "./conversation-list";
+import MeetingSection from "./meeting-section";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 
@@ -11,7 +12,8 @@ import InfoHint from "@/components/product/info-hint";
 import StatusChip from "@/components/product/status-chip";
 import NiListCheck from "@/icons/nexture/ni-list-check";
 import NiPlus from "@/icons/nexture/ni-plus";
-import { caseLabel, ORIGIN_KEY as CASE_ORIGIN_KEY, STATUS_KEY } from "@/lib/cases/cases";
+import { caseLabel, firstNameOf, ORIGIN_KEY as CASE_ORIGIN_KEY, STATUS_KEY } from "@/lib/cases/cases";
+import type { ContactMeetings } from "@/lib/conversations/meetings";
 import { reais } from "@/lib/funnel/funnel";
 import { caseKindLabelKey } from "@/lib/modules/registry";
 import { CLIENT_STATE_KEY, CLIENT_STATE_TONE, FUNNEL_POINT_KEY, isClientState } from "@/lib/people/people";
@@ -39,6 +41,9 @@ export default function ContactColumn({
   tasks,
   writable,
   onTask,
+  meetings,
+  lawyers,
+  onChanged,
 }: {
   conversation: ConversationSummary;
   /** Null when it could not be read: the card says so. */
@@ -48,6 +53,11 @@ export default function ContactColumn({
   writable: boolean;
   /** Opens a task's panel, or a new task's (null). */
   onTask: (taskId: string | null) => void;
+  /** The meetings with a lawyer and the cases paused until one (0350); null when they could not be read. */
+  meetings: ContactMeetings | null;
+  /** The lawyers and partners of the firm, who a person may set a meeting with. */
+  lawyers: { id: string; name: string }[];
+  onChanged: () => void;
 }) {
   const t = useTranslations("product");
 
@@ -224,6 +234,15 @@ export default function ContactColumn({
             <FactGrid facts={facts} pairs />
           </>
         )}
+
+        {/* A meeting with a lawyer and the case paused until it (0350): what is owed first, each with its one act. */}
+        <MeetingSection
+          meetings={meetings}
+          client={firstNameOf(contact?.person?.name ?? conversation.name) || conversation.name}
+          lawyers={lawyers}
+          writable={writable}
+          onChanged={onChanged}
+        />
 
         {/* The conversation's open tasks (0320): each opens its panel; a new one comes from the conversation. */}
         <Box

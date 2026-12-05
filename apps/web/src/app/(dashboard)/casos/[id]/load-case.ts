@@ -54,6 +54,7 @@ import { loadCivilCourt, loadRuleFacts } from "@/lib/cases/rule-facts";
 import { assessWeather, caseDomicile, smallClaimsCeiling, tripPlaces } from "@/lib/cases/rules";
 import { loadStatementFacts } from "@/lib/cases/statement-facts";
 import { CHRONOLOGY_TASK, TRANSCRIPTION_TASK } from "@/lib/cases/statements";
+import { caseMeetingsOf } from "@/lib/conversations/meetings";
 import { lawsuitAmountsOf } from "@/lib/courts/amount";
 import { loadCourseFacts } from "@/lib/courts/course-facts";
 import { isDjenCaptureOn } from "@/lib/courts/djen";
@@ -474,6 +475,10 @@ export async function loadCase(id: string): Promise<CaseState> {
   const tasksRead = supabase
     .rpc("case_tasks_read", { target_case: id })
     .then(({ data, error }) => (error ? null : readCaseTasks(data)));
+  // The case's meetings with its client and its pause (0350). One that could not be read leaves its card saying so.
+  const meetingsRead = supabase
+    .rpc("firm_case_meeting", { target_org: firm, target_case: id })
+    .then(({ data, error }) => (error ? null : caseMeetingsOf(data)));
   // The case's deadlines, and the acts of the list for a new one. A read that failed is an error of the page too.
   const laterRead = Promise.all([
     caseDeadlines(supabase, firm, id, context.profile.timezone).catch(() => undefined),
@@ -546,7 +551,8 @@ export async function loadCase(id: string): Promise<CaseState> {
       .then(({ data, error }) => (error ? [] : historyReadsOf(data ?? []))),
   ]);
   // A page that ends early on one of them leaves the others to finish with nobody waiting: their failure is theirs.
-  for (const read of [approvalsRead, areaRead, laterRead, tasksRead] as Promise<unknown>[]) read.catch(() => undefined);
+  for (const read of [approvalsRead, areaRead, laterRead, tasksRead, meetingsRead] as Promise<unknown>[])
+    read.catch(() => undefined);
 
   const pieces = await piecesRead;
   if (!pieces) return { kind: "error" };
@@ -638,6 +644,7 @@ export async function loadCase(id: string): Promise<CaseState> {
 
   const area = await areaRead;
   const tasks = await tasksRead;
+  const meetings = await meetingsRead;
   // What ONE proposes on the case's confirmed deadlines (0320): the POP of each one's act, its days counted here.
   const popProposals = await proposalsFor(
     supabase,
@@ -1005,6 +1012,7 @@ export async function loadCase(id: string): Promise<CaseState> {
     deadlines,
     popProposals,
     tasks,
+    meetings,
     me: context.userId,
     deadlineActs: acts,
     hearings,

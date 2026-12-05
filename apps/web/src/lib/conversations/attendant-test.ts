@@ -120,8 +120,15 @@ export function clientNote(input: {
   flagged: boolean;
   /** The firm keeps ONE's answers to a person for a look first: in a real conversation this one would wait for it. */
   held?: boolean;
+  /** The person asked to talk with a lawyer (0350): ONE would offer the lawyer's free times, and pause the case. */
+  meeting?: "nao" | "marcar" | "marcar_e_parar" | "remarcar" | "desmarcar";
 }): TestNote {
   const seq = String(input.seq);
+  const who = { seq, lawyer: input.lawyer ?? "", known: input.lawyer ? "yes" : "no" };
+  if (input.meeting === "marcar_e_parar") return { key: "attendant-test-read-client-meeting-pause", values: who };
+  if (input.meeting === "marcar" || input.meeting === "remarcar")
+    return { key: "attendant-test-read-client-meeting", values: who };
+  if (input.meeting === "desmarcar") return { key: "attendant-test-read-client-meeting-off", values: { seq } };
   if (input.flagged) return { key: "attendant-test-read-client-flagged", values: { seq } };
   if (input.held && input.answered && !input.called) return { key: "attendant-test-read-client-held", values: { seq } };
   if (input.called)

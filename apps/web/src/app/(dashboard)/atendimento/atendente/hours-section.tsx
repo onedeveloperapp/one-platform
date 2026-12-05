@@ -1,6 +1,6 @@
 "use client";
 
-import type { AttendantLawyer } from "./attendant-state";
+import type { AttendantLawyer, MeetingMode } from "./attendant-state";
 import {
   type DayEdit,
   dayProblem,
@@ -15,7 +15,21 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
-import { Alert, Box, Button, Card, CardContent, IconButton, MenuItem, TextField, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  FormControlLabel,
+  FormLabel,
+  IconButton,
+  MenuItem,
+  Radio,
+  RadioGroup,
+  TextField,
+  Typography,
+} from "@mui/material";
 
 import EmptyState from "@/components/product/empty-state";
 import SectionTitle from "@/components/product/section-title";
@@ -39,6 +53,9 @@ const SAVE_ERROR_KEY: Record<string, string> = {
   span_too_short: "attendant-hours-error-short",
   overlapping_hours: "attendant-hours-error-overlap",
   not_lawyer: "attendant-hours-error-not-lawyer",
+  invalid_mode: "attendant-hours-error-mode",
+  video_link_required: "attendant-hours-error-room",
+  invalid_video_link: "attendant-hours-error-room-address",
   second_factor_required: "attendant-error-second-factor",
   not_allowed_in_support_session: "attendant-error-support",
   not_authorized: "attendant-error-not-authorized",
@@ -50,6 +67,16 @@ const DAY_PROBLEM_KEY: Record<"order" | "overlap" | "short", string> = {
   overlap: "attendant-hours-error-overlap",
   short: "attendant-hours-error-short",
 };
+
+/** How a lawyer meets, as the panel offers it and `set_meeting_hours` takes it (`forma`, 0350). */
+const MODES: readonly { mode: MeetingMode; forma: "ligacao" | "video" | "escritorio" }[] = [
+  { mode: "call", forma: "ligacao" },
+  { mode: "video", forma: "video" },
+  { mode: "office", forma: "escritorio" },
+];
+
+/** A video room's address as `set_meeting_hours` takes it: https, with a host. */
+const roomRight = (room: string) => /^https:\/\/\S+\.\S+$/.test(room.trim()) && room.trim().length <= 300;
 
 const initialsOf = (name: string) =>
   name
@@ -83,12 +110,14 @@ export default function HoursSection({
   manages,
   supportVisit,
   office,
+  officeAddress,
 }: {
   lawyers: AttendantLawyer[] | null;
   me: string;
   manages: boolean;
   supportVisit: boolean;
   office: { from: string; to: string; saturdays: boolean } | null;
+  officeAddress: boolean;
 }) {
   const t = useTranslations("product");
   const router = useRouter();
@@ -145,7 +174,12 @@ export default function HoursSection({
                     </Typography>
                     <Typography variant="body2" className="text-text-secondary">
                       {summary
-                        ? t("attendant-hours-line", { role, hours: summary, minutes: lawyer.minutes })
+                        ? t("attendant-hours-line", {
+                            role,
+                            hours: summary,
+                            minutes: lawyer.minutes,
+                            how: t(`attendant-hours-mode-short-${lawyer.mode}`),
+                          })
                         : t("attendant-hours-line-none", { role })}
                     </Typography>
                   </Box>
@@ -176,6 +210,7 @@ export default function HoursSection({
         <HoursPanel
           lawyer={editing}
           office={office}
+          officeAddress={officeAddress}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -191,11 +226,13 @@ export default function HoursSection({
 function HoursPanel({
   lawyer,
   office,
+  officeAddress,
   onClose,
   onSaved,
 }: {
   lawyer: AttendantLawyer;
   office: { from: string; to: string; saturdays: boolean } | null;
+  officeAddress: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -204,9 +241,11 @@ function HoursPanel({
   const [week, setWeek] = useState<DayEdit[]>(() => editorWeek(lawyer.spans, office));
   const [minutes, setMinutes] = useState(lawyer.minutes);
   const [gap, setGap] = useState(lawyer.gap);
+  const [mode, setMode] = useState<MeetingMode>(lawyer.mode);
+  const [room, setRoom] = useState(lawyer.room ?? "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const guard = useUnsavedGuard({ week, minutes, gap }, onClose, { busy });
+  const guard = useUnsavedGuard({ week, minutes, gap, mode, room }, onClose, { busy });
   const fresh = lawyer.spans.length === 0;
 
   const change = (weekday: number, spans: DayEdit["spans"]) =>
@@ -219,12 +258,18 @@ function HoursPanel({
       setProblem(DAY_PROBLEM_KEY[dayProblem(wrong, minutes) ?? "order"]);
       return;
     }
+    if (mode === "video" && !roomRight(room)) {
+      setProblem(room.trim() ? "attendant-hours-error-room-address" : "attendant-hours-error-room");
+      return;
+    }
     setBusy(true);
     setProblem(null);
     const done = await setMeetingHours(lawyer.userId, {
       minutos: minutes,
       intervalo: gap,
       horarios: spansToSave(week),
+      forma: MODES.find((item) => item.mode === mode)?.forma ?? "ligacao",
+      sala: mode === "video" ? room.trim() : null,
     }).catch(() => null);
     setBusy(false);
     if (!done?.ok) {
@@ -365,6 +410,34 @@ function HoursPanel({
               </Box>
             );
           })}
+          <Box component="fieldset" className="border-grey-100 m-0 flex flex-col gap-2 rounded-xl border p-3">
+            <FormLabel component="legend" className="text-text-primary px-1 text-sm font-semibold">
+              {t("attendant-hours-mode-title")}
+            </FormLabel>
+            <RadioGroup value={mode} onChange={(event) => setMode(event.target.value as MeetingMode)}>
+              {MODES.map((item) => (
+                <FormControlLabel
+                  key={item.mode}
+                  value={item.mode}
+                  control={<Radio size="small" />}
+                  label={t(`attendant-hours-mode-${item.mode}`)}
+                />
+              ))}
+            </RadioGroup>
+            {mode === "video" ? (
+              <TextField
+                label={t("attendant-hours-room")}
+                value={room}
+                onChange={(event) => setRoom(event.target.value)}
+                placeholder="https://"
+                helperText={t("attendant-hours-room-help")}
+                slotProps={{ htmlInput: { inputMode: "url", maxLength: 300 } }}
+              />
+            ) : null}
+            {mode === "office" && !officeAddress ? (
+              <StateLine tone="attention">{t("attendant-hours-mode-office-none")}</StateLine>
+            ) : null}
+          </Box>
           <Box className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <TextField
               select

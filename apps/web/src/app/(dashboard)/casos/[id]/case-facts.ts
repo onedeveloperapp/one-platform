@@ -99,6 +99,17 @@ export function caseFacts(ready: ReadyCase) {
         spoken: statement.spoken && statement.work === "transcribe",
         since: null,
       })),
+    meeting: ready.meetings
+      ? {
+          held: ready.meetings.undecided[0]?.startsAt ?? null,
+          open:
+            ready.meetings.open?.status === "to_person" || ready.meetings.open?.status === "offered"
+              ? ready.meetings.open.status
+              : null,
+          next: ready.meetings.next?.startsAt ?? null,
+          paused: ready.meetings.paused[0]?.since ?? null,
+        }
+      : null,
   });
   const signatureSince =
     ready.envelopes

@@ -338,6 +338,7 @@ function Ready({
         manages={state.manages}
         supportVisit={state.supportVisit}
         office={state.office}
+        officeAddress={state.officeAddress}
       />
     ),
   };

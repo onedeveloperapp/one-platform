@@ -42,7 +42,11 @@ vi.mock("@flyee/ai/fake", async (original) => {
       super(name, (_output, messages) => {
         const briefing = messages.map((message) => String(message.content ?? "")).join("\n");
         model.briefings.push(briefing);
-        return model.answer(briefing);
+        const told = model.answer(briefing);
+        // The conversation's answer since 0350 says whether the person asked for a lawyer: no, unless the test says.
+        return told && typeof told === "object" && "intencao" in told
+          ? { reuniao: "nao", motivo_reuniao: null, caso_reuniao: null, ...told }
+          : told;
       });
     }
   }
@@ -512,10 +516,14 @@ describe.skipIf(!DB_URL)("ONE in the conversation, from the first word on a flig
     const decided = await call(as(BIA), "decide_approval", {
       target_approval: answers[1].id,
       target_decision: "approved",
+      // The screen keeps the model's answer whole and changes its words (`waitingReplyOf`): its meeting's fields too.
       target_final_output: {
         intencao: "documentos",
         resposta: "As fotos vão pelo link do caso, Mariana.",
         chamar_pessoa: null,
+        reuniao: "nao",
+        motivo_reuniao: null,
+        caso_reuniao: null,
       },
       target_note: null,
     });

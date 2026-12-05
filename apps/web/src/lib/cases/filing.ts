@@ -32,6 +32,15 @@ export const mayBeAtCourt = (packageStatus: string | null | undefined, submissio
   packageStatus === "ready" && submissionStatus === "unknown";
 
 /**
+ * A package its case's pause until a meeting with the client holds (0351, `filing_package_hold` says `case_paused`):
+ * only while its filing has not gone out (no filing by ONE asked, or one owed or claimed, which the database stops
+ * before the press). A filing going, sent, waiting for its lawyer's word on the court's summary, refused, or that may
+ * be at the court keeps saying where it stands: the pause never lets it go nor says it ready again.
+ */
+export const pauseHolds = (held: string | null | undefined, submissionStatus: string | null | undefined): boolean =>
+  held === "case_paused" && (submissionStatus == null || submissionStatus === "owed" || submissionStatus === "claimed");
+
+/**
  * Where ONE's own filing of a ready package stands, as the queue says it (0316): with ONE (in a lawyer's batch or the
  * court's channel, going or about to), filed with no number the lawyer could take (the receipt goes by hand), or back
  * with the lawyer (the court refused it, or it could not be sent). Null with none, and for one that may be at the

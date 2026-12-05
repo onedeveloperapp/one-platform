@@ -32,6 +32,7 @@ export const SECTION_TAB: Record<CaseSection, CaseTab> = {
   summary: "historico",
   timeline: "historico",
   tasks: "acao",
+  meeting: "cliente",
 };
 
 /** The tab of each step of the case's way: where the work of the step is. */

@@ -62,6 +62,7 @@ import {
   intakeOpenedMessage,
   lastClientWords,
   minorsOf,
+  type ModelAnswer,
   modelAnswerOf,
   modelInput,
   notQualifiedMessage,
@@ -135,6 +136,21 @@ import {
   OPTIONS,
   questionText,
 } from "@/lib/conversations/intake";
+import {
+  bookedMessage,
+  cancelledMessage,
+  chosenTime,
+  conversationMeetingOf,
+  isOfferMessage,
+  mayAskForLawyer,
+  meetingCallReason,
+  meetingOf,
+  type MeetingView,
+  momentWords,
+  NOTHING_TO_CANCEL,
+  offerMessage,
+  toPersonMessage,
+} from "@/lib/conversations/meetings";
 import { nextPaperAsk, NOT_HAVE_LINE, type PapersOwed, papersOwedOf, saysNotHave } from "@/lib/conversations/papers";
 import {
   ACCOUNT_RECEIVED,
@@ -305,6 +321,167 @@ async function callPerson(
   }
 }
 
+// ---------- A meeting with a lawyer (0350, M7's round 4, item F) ----------
+
+/** Whether a case of the client's waits for a meeting with a lawyer (0350): ONE asks nothing of it meanwhile. */
+const pausedCase = (context: TurnContext): boolean => (context.meeting?.paused.length ?? 0) > 0;
+
+/** The lawyer of a meeting is told what the client did of it, after the turn is answered. */
+async function tellMeetingLawyer(
+  service: SupabaseClient,
+  held: Held,
+  meeting: MeetingView,
+  what: "booked" | "cancelled",
+): Promise<void> {
+  if (!meeting.lawyerId || !meeting.startsAt) return;
+  const when = momentWords(meeting.startsAt);
+  const tell = async () => {
+    const { tellMeetingLawyer: tellLawyer } = await import("@/lib/whatsapp/team-notices");
+    await tellLawyer(
+      service,
+      held.conversationId,
+      meeting.lawyerId,
+      what,
+      when,
+      meeting.paused ? meeting.caseSeq : null,
+    );
+  };
+  if (!soon("meeting-lawyer-notice", tell)) await tell().catch(() => undefined);
+}
+
+/**
+ * What the database answered of an offer or a booking, said to the client: the meeting set, the free times (offered,
+ * or again because the one chosen was taken), or a person to agree on the time, called with the meeting's lawyer.
+ * False when there is nothing to say of it, and the turn goes on.
+ */
+async function sayMeeting(
+  service: SupabaseClient,
+  held: Held,
+  answer: Record<string, unknown>,
+  how: { why: "ask" | "move"; pausedNow: boolean; movedFrom: string | null },
+): Promise<boolean> {
+  const meeting = meetingOf(answer.meeting);
+  if (!meeting) return false;
+  const lawyers = meeting.lawyerId ? [meeting.lawyerId] : [];
+  switch (answer.code) {
+    case "booked":
+      await say(service, held, bookedMessage(meeting));
+      await tellMeetingLawyer(service, held, meeting, "booked");
+      return true;
+    case "offered":
+    case "not_offered":
+      await say(
+        service,
+        held,
+        offerMessage(meeting, answer.taken === true || answer.code === "not_offered" ? "taken" : how.why, {
+          pausedNow: how.pausedNow,
+          movedFrom: how.movedFrom,
+        }),
+      );
+      return true;
+    case "no_time":
+    case "no_lawyer":
+      await say(service, held, toPersonMessage(how.pausedNow));
+      await callPerson(service, held, meetingCallReason(answer.code, meeting.lawyer), lawyers);
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
+ * The client's tap on one of the free times ONE offered (0350): the meeting set, or the times again when it was taken
+ * meanwhile; "Outro horário" goes to a person. False when the words choose none, and the turn goes on.
+ */
+async function takeMeetingChoice(
+  service: SupabaseClient,
+  held: Held,
+  context: TurnContext,
+  words: string,
+): Promise<boolean> {
+  const open = context.meeting?.open;
+  if (!open || open.status !== "offered" || open.offered.length === 0) return false;
+  const lastOfOne = [...context.messages].reverse().find((message) => message.author === "one");
+  const choice = chosenTime(words, open.offered, Boolean(lastOfOne && isOfferMessage(lastOfOne.text)));
+  if (!choice) return false;
+  const where = { target_conversation: held.conversationId, target_claim: held.claim };
+  if (choice.kind === "other") {
+    const moved = await rpc(service, "one_meeting_to_person", where);
+    if (moved.ok !== true) return false;
+    await say(service, held, toPersonMessage(false, true));
+    await callPerson(service, held, meetingCallReason("other", open.lawyer), open.lawyerId ? [open.lawyerId] : []);
+    return true;
+  }
+  const booked = await rpc(service, "one_book_meeting", { ...where, target_starts_at: choice.startsAt });
+  return sayMeeting(service, held, booked, { why: "ask", pausedNow: false, movedFrom: null });
+}
+
+/**
+ * The conversation's AI read that the client wants to talk with a lawyer (0350): ONE offers the lawyer's free times,
+ * the case stopped until then when the client said nothing goes on before it; another time for the meeting set; or
+ * the meeting called off. Where the firm checks ONE's answers first, a person agrees on the time. False when there is
+ * nothing of it to do, and the model's answer goes on as usual.
+ */
+async function takeMeetingAsk(
+  service: SupabaseClient,
+  held: Held,
+  context: TurnContext,
+  answer: ModelAnswer,
+  checked: boolean,
+): Promise<boolean> {
+  const where = { target_conversation: held.conversationId, target_claim: held.claim };
+  if (answer.meeting === "nao") return false;
+  if (answer.meeting === "desmarcar") {
+    const off = await rpc(service, "one_cancel_meeting", where);
+    const meeting = meetingOf(off.meeting);
+    if (off.ok !== true || !meeting) {
+      await say(service, held, NOTHING_TO_CANCEL);
+      return true;
+    }
+    const stillPaused = off.paused === true;
+    await say(service, held, cancelledMessage(meeting, stillPaused));
+    if (meeting.startsAt) await tellMeetingLawyer(service, held, { ...meeting, paused: false }, "cancelled");
+    if (stillPaused) {
+      await callPerson(
+        service,
+        held,
+        meetingCallReason("cancelled_paused", meeting.lawyer),
+        meeting.lawyerId ? [meeting.lawyerId] : [],
+      );
+    }
+    return true;
+  }
+  const next = context.meeting?.next ?? null;
+  const move = answer.meeting === "remarcar" && Boolean(next?.startsAt);
+  const offered = await rpc(service, "one_offer_meeting", {
+    ...where,
+    target_case_seq: answer.meetingCase,
+    target_blocks: answer.meeting === "marcar_e_parar",
+    target_subject: answer.meetingSubject,
+    target_move: move,
+  });
+  if (offered.ok !== true) return false;
+  const pausedNow = offered.paused_now === true;
+  if (checked) {
+    // The firm checks ONE's answers to a person first: a person agrees on the time, from the contact's card.
+    const meeting = meetingOf(offered.meeting);
+    await rpc(service, "one_meeting_to_person", where).catch(() => null);
+    await say(service, held, toPersonMessage(pausedNow));
+    await callPerson(
+      service,
+      held,
+      meetingCallReason("approval", meeting?.lawyer ?? null),
+      meeting?.lawyerId ? [meeting.lawyerId] : [],
+    );
+    return true;
+  }
+  return sayMeeting(service, held, offered, {
+    why: move ? "move" : "ask",
+    pausedNow,
+    movedFrom: move ? (next?.startsAt ?? null) : null,
+  });
+}
+
 /** The largest PDF the task that says what paper a file is reads; a larger one joins as a paper of no kind. */
 const PAPER_MAX_BYTES = 20 * 1024 * 1024;
 
@@ -421,7 +598,8 @@ async function joinFiles(service: SupabaseClient, held: Held, context: TurnConte
   const said = filesMessage(outcomes);
   // A bill in somebody else's name the firm took: who the holder is to the client is asked at once, in the same
   // message, as the conversation's step (0237); the next document waits for the answer.
-  if (residence) {
+  // A case paused until a meeting with a lawyer (0350): the files join it, and ONE asks nothing more of it.
+  if (residence && !pausedCase(context)) {
     const asked = await rpc(service, "one_ask_chat_question", {
       target_conversation: held.conversationId,
       target_kind: "residence",
@@ -438,7 +616,7 @@ async function joinFiles(service: SupabaseClient, held: Held, context: TurnConte
   // already says what to send, and the next one waits for it (0236).
   const papers = outcomes.filter((outcome) => outcome.kind === "paper");
   const next =
-    papers.length > 0 && !papers.some((outcome) => outcome.status === "rejected")
+    papers.length > 0 && !papers.some((outcome) => outcome.status === "rejected") && !pausedCase(context)
       ? await nextPaper(service, held, context).catch(() => null)
       : null;
   const message = [said, next].filter(Boolean).join("\n");
@@ -2319,6 +2497,13 @@ async function takeTurn(service: SupabaseClient, held: Held, report: TurnReport)
   if (!context) return;
   // The name the firm gave its attendant (0340): every first word of ONE's says who speaks by it.
   context.attendant = await attendantNameOf(service, context.orgId).catch(() => null);
+  // The meeting with a lawyer asked, set, and the cases paused until one (0350); a read that fails reads none.
+  context.meeting = conversationMeetingOf(
+    await rpc(service, "conversation_meeting", {
+      target_conversation: held.conversationId,
+      target_claim: held.claim,
+    }).catch(() => null),
+  );
 
   // Who went to a hearing for the firm reports its result here (0187): a member by the WhatsApp of their profile, or an
   // attendee from outside by the one on the hearing. Anybody else is answered as usual.
@@ -2334,11 +2519,39 @@ async function takeTurn(service: SupabaseClient, held: Held, report: TurnReport)
   // What the passenger sent as files joins the case before anything is answered.
   const joinedFiles = await joinFiles(service, held, context);
 
+  // The client chose one of the free times ONE offered for a meeting with a lawyer (0350).
+  {
+    const words = lastClientWords(context.messages);
+    if (
+      !joinedFiles &&
+      words.length > 0 &&
+      (await takeMeetingChoice(service, held, context, words[words.length - 1]).catch(() => false))
+    ) {
+      report.answered += 1;
+      await rpc(service, "record_conversation_turn", {
+        target_conversation: held.conversationId,
+        target_claim: held.claim,
+        target_through: context.through,
+      });
+      return;
+    }
+  }
+  // Words that may ask for a lawyer, and anything while a case waits for a meeting, go to the conversation's AI before
+  // any step of the chat takes them as an answer (0350): ONE never reads "quero falar com o advogado antes de assinar"
+  // as the answer to the question that waits, and asks nothing of a paused case.
+  const meetingFirst =
+    pausedCase(context) ||
+    mayAskForLawyer(
+      lastClientWords(context.messages).join(" "),
+      Boolean(context.meeting?.open || context.meeting?.next),
+    );
+
   // The client's word ONE asked in the chat: free justice, the civil court, the facts of the action (0233).
   {
     const reply = lastClientWords(context.messages).join(" ");
     const took =
       !joinedFiles &&
+      !meetingFirst &&
       ((await takeChatQuestion(service, held, context, reply, report).catch(() => false)) ||
         (await takeFactsAnswer(service, held, context, reply).catch(() => false)));
     if (took) {
@@ -2355,6 +2568,7 @@ async function takeTurn(service: SupabaseClient, held: Held, report: TurnReport)
   // The client's answer while the check of their data waits for one (0232).
   if (
     !joinedFiles &&
+    !meetingFirst &&
     (await takeDataCheck(service, held, context, lastClientWords(context.messages).join(" ")).catch(() => false))
   ) {
     report.answered += 1;
@@ -2369,6 +2583,7 @@ async function takeTurn(service: SupabaseClient, held: Held, report: TurnReport)
   // The client's "Não tenho" to the dispensable documents ONE asked (0230).
   if (
     !joinedFiles &&
+    !meetingFirst &&
     (await takeNotHave(service, held, context, lastClientWords(context.messages).join(" ")).catch(() => false))
   ) {
     report.answered += 1;
@@ -2390,7 +2605,7 @@ async function takeTurn(service: SupabaseClient, held: Held, report: TurnReport)
   const lastWord = replied.length > 0 ? quickAnswer(replied[replied.length - 1]) : null;
   let interviewTook = false;
   let interviewBack: string | null = null;
-  if (!(context.alert && lastWord) && lastWord !== "stop") {
+  if (!meetingFirst && !(context.alert && lastWord) && lastWord !== "stop") {
     const found = await rpc(service, "conversation_interview", {
       target_conversation: held.conversationId,
       target_claim: held.claim,
@@ -2426,6 +2641,7 @@ async function takeTurn(service: SupabaseClient, held: Held, report: TurnReport)
   const statementId = open.code === "open" && typeof open.statement_id === "string" ? open.statement_id : null;
   let answeredAccount = false;
   if (
+    !meetingFirst &&
     !interviewTook &&
     !interviewBack &&
     statementId &&
@@ -2502,6 +2718,13 @@ async function takeTurn(service: SupabaseClient, held: Held, report: TurnReport)
             answer.intent === "sim" ? "yes" : answer.intent === "nao" ? "no" : "stop",
             report,
           );
+        } else if (
+          answer &&
+          answer.meeting !== "nao" &&
+          (await takeMeetingAsk(service, held, context, answer, Boolean(run.approvalId)).catch(() => false))
+        ) {
+          // A meeting with a lawyer (0350): its free times offered, the meeting moved or called off, or a person asked.
+          report.answered += 1;
         } else if (run.approvalId) {
           // The firm keeps ONE's answers to a person: this one waits in the queue for "Enviar".
         } else {

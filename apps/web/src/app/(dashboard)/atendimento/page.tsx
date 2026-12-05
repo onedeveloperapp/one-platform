@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { mayDecide, momentLabel } from "@/lib/ai/approvals";
 import { phonesOfWaId } from "@/lib/cases/cases";
 import { chatwootProvider } from "@/lib/chatwoot/provider";
+import { contactMeetingsOf } from "@/lib/conversations/meetings";
 import { type WaitingReply, waitingReplyOf } from "@/lib/conversations/reply";
 import { isFirmFunction } from "@/lib/firm/roles";
 import { getMemberContext } from "@/lib/member/context";
@@ -163,7 +164,7 @@ async function loadInbox(params: {
 
   if (chosen) {
     const account = numberOf.get(chosen.numberId)?.waba_id ?? "";
-    const [thread, approved, people, happened, openTasks, taskColumns] = await Promise.all([
+    const [thread, approved, people, happened, openTasks, meetingsRead, taskColumns] = await Promise.all([
       supabase
         .from("wa_messages")
         .select(
@@ -196,6 +197,8 @@ async function loadInbox(params: {
         .limit(MESSAGES_SHOWN),
       // The open tasks of the conversation and the board's columns (0320): the card's tasks, and where a new one goes.
       supabase.rpc("open_tasks_of", { target_org: firm.id, target_owner: null, target_conversation: chosen.id }),
+      // The meetings with a lawyer and the cases paused until one (0350).
+      supabase.rpc("firm_conversation_meetings", { target_org: firm.id, target_conversation: chosen.id }),
       supabase
         .from("task_columns")
         .select("id, name, stage, position")
@@ -281,19 +284,42 @@ async function loadInbox(params: {
         at: row.created_at,
         momentLabel: momentLabel(row.created_at, timeZone),
         caseId: typeof row.data?.case_id === "string" ? row.data.case_id : null,
-        seq: typeof row.data?.seq === "number" ? row.data.seq : null,
+        seq:
+          typeof row.data?.seq === "number"
+            ? row.data.seq
+            : typeof row.data?.case_seq === "number"
+              ? row.data.case_seq
+              : null,
         reason:
           typeof row.data?.reason === "string"
             ? row.data.reason
             : typeof row.data?.area === "string"
               ? row.data.area
               : null,
-        way: typeof row.data?.way === "string" ? row.data.way : null,
+        // A meeting's change says what it was, a pause's end how (0350).
+        way:
+          typeof row.data?.way === "string"
+            ? row.data.way
+            : typeof row.data?.what === "string"
+              ? row.data.what
+              : typeof row.data?.how === "string"
+                ? row.data.how
+                : row.data?.moved === true
+                  ? "moved"
+                  : null,
         actorName: (row.actor_id && names.get(row.actor_id)) || null,
         fromPhone: row.data?.from_phone === true,
         paper: typeof row.data?.kind === "string" ? row.data.kind : null,
         toName: typeof row.data?.to === "string" ? (names.get(row.data.to) ?? null) : null,
         note: typeof row.data?.note === "string" ? row.data.note : null,
+        when: typeof row.data?.starts_at === "string" ? momentLabel(row.data.starts_at, timeZone) : null,
+        lawyer:
+          typeof row.data?.lawyer === "string"
+            ? row.data.lawyer
+            : typeof row.data?.lawyer_id === "string"
+              ? (names.get(row.data.lawyer_id) ?? null)
+              : null,
+        paused: row.data?.paused === true,
       }));
     let waitingReply: { reply: WaitingReply; mayDecide: boolean } | null = null;
     const waiting = waitingOf.get(chosen.id);
@@ -327,6 +353,7 @@ async function loadInbox(params: {
         openTasks.error || taskColumns.error || !Array.isArray(openTasks.data)
           ? null
           : { open: readTaskCards(openTasks.data), columns: readTaskColumns(taskColumns.data) },
+      meetings: meetingsRead.error ? null : contactMeetingsOf(meetingsRead.data),
     };
   }
 

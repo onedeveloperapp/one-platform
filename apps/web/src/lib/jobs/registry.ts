@@ -14,6 +14,7 @@ import { chatwootSweeps } from "@/lib/chatwoot/jobs";
 import { connectionSweeps } from "@/lib/connections/jobs";
 import { leadFollowupSweeps } from "@/lib/conversations/followup-work";
 import { conversationSweeps } from "@/lib/conversations/jobs";
+import { meetingReminderSweeps } from "@/lib/conversations/meeting-reminders-work";
 import { referralSweeps } from "@/lib/conversations/referral-work";
 import { amountSweeps } from "@/lib/courts/amount-work";
 import { courtSweeps } from "@/lib/courts/jobs";
@@ -62,6 +63,8 @@ export const SWEEPS: readonly Sweep[] = [
   ...chatwootSweeps,
   ...referralSweeps,
   ...leadFollowupSweeps,
+  // The reminder of a meeting with a lawyer, the day before (0350).
+  ...meetingReminderSweeps,
   // ONE follows the conversations into the Funil (0336).
   ...funnelSweeps,
   ...caseSweeps,

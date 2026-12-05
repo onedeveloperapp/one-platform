@@ -19,6 +19,7 @@ import { ForecastSummary } from "./forecast-card";
 import HearingsCard from "./hearings-card";
 import IntermediatePiecesCard from "./intermediate-pieces-card";
 import JourneyCard, { markTrail } from "./journey-card";
+import MeetingCard from "./meeting-card";
 import MoneyCard from "./money-card";
 import NoticesCard from "./notices-card";
 import OutcomeCard from "./outcome-card";
@@ -109,6 +110,7 @@ const LOOKS: Record<CaseSection, CardLook> = {
   dossier: { icon: <NiDocumentCheck size="medium" />, tone: "accent-1" },
   timeline: { icon: <NiTimeline size="medium" />, tone: "accent-1" },
   tasks: { icon: <NiListCheck size="medium" /> },
+  meeting: { icon: <NiCalendar size="medium" /> },
 };
 
 /** A moment as a clock says it, in Brasília: 14:32. */
@@ -410,6 +412,7 @@ export default function CaseView({ state: read }: { state: CaseState }) {
   const panels: Record<CaseTab, ReactNode> = {
     cliente: (
       <>
+        <MeetingCard state={state} writable={writable} onChanged={changed("case-meeting")} />
         <PeopleCard state={state} writable={writable} onChanged={changed("case-people")} />
         {ofArea ? (
           <AreaCard state={state} writable={writable} onChanged={changed("case-area")} />

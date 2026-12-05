@@ -10,9 +10,11 @@ import {
   PERSON_FIELD_KEY,
 } from "@/lib/cases/cases";
 import { pieceGaps } from "@/lib/cases/drafts";
+import { pauseHolds } from "@/lib/cases/filing";
 import { DATA_KINDS } from "@/lib/cases/read-fields";
 import type { CaseSection } from "@/lib/cases/sections";
 import { complaintOverdue } from "@/lib/cases/statements";
+import { momentWords } from "@/lib/conversations/meetings";
 import { type ScreenFilingFacts, type ScreenStanding, screenStanding } from "@/lib/filing-ways/ways";
 import type { PendingText } from "@/lib/firm/pending";
 import { momentIn } from "@/lib/hearings/hearings";
@@ -220,6 +222,17 @@ export type CaseNowInput = {
   publications: Publication[];
   complaints: Complaint[];
   statementsWorking: { id: string; spoken: boolean; since: string | null }[];
+  /**
+   * The case's meetings with its client (0350): the first one held whose case waits for how it goes on, the ask open
+   * (the client choosing a time, or a person agreeing on one), the next one set, and since when the case is paused
+   * until one. Null when they could not be read: the top then says nothing of them.
+   */
+  meeting?: {
+    held: string | null;
+    open: "offered" | "to_person" | null;
+    next: string | null;
+    paused: string | null;
+  } | null;
 };
 
 /** Where the data ONE asks the passenger in the chat stands (0280): asked, to ask now, or to ask later. */
@@ -999,6 +1012,9 @@ export function caseNow(input: CaseNowInput): CaseNow {
               }),
             );
           }
+        } else if (pauseHolds(filing.held, filing.byOne?.submission?.status)) {
+          // The case is paused until a meeting with the client (0351): the meeting's own line says what holds it. A
+          // filing that went out, or may be at the court, is said below as ever: the pause never hides it.
         } else if (filing.held && FILING_HELD_KEY[filing.held]) {
           // The package itself waits (0288): built again, or the contact the court's screen asks, before anybody files it.
           blocking.push(
@@ -1338,6 +1354,69 @@ export function caseNow(input: CaseNowInput): CaseNow {
       }
     }
 
+    // A meeting with the client (0350): one held asks a lawyer how the case goes on; a time the client asked a person
+    // to agree on asks anybody; a case paused until one says it waits, whose turn it is by the meeting's own state.
+    const meeting = input.meeting;
+    if (meeting) {
+      if (meeting.held) {
+        blocking.push(
+          item({
+            id: "meeting:held",
+            owner: "firm",
+            actor: "lawyer",
+            tone: "attention",
+            text: { key: "case-now-meeting-held" },
+            section: "meeting",
+            since: meeting.held,
+          }),
+        );
+      }
+      if (meeting.open === "to_person") {
+        blocking.push(
+          item({
+            id: "meeting:to-person",
+            owner: "firm",
+            actor: "anyone",
+            tone: "attention",
+            text: { key: "case-now-meeting-book" },
+            section: "meeting",
+          }),
+        );
+      }
+      if (meeting.paused && !meeting.held && meeting.open !== "to_person") {
+        blocking.push(
+          meeting.open === "offered"
+            ? item({
+                id: "meeting:paused",
+                owner: "client",
+                tone: "waiting",
+                text: { key: "case-now-meeting-choose" },
+                section: "meeting",
+                since: meeting.paused,
+              })
+            : meeting.next
+              ? item({
+                  id: "meeting:paused",
+                  owner: "firm",
+                  actor: "lawyer",
+                  tone: "waiting",
+                  text: { key: "case-now-meeting-paused", values: { when: momentWords(meeting.next) } },
+                  section: "meeting",
+                  since: meeting.paused,
+                })
+              : item({
+                  id: "meeting:paused",
+                  owner: "firm",
+                  actor: "anyone",
+                  tone: "attention",
+                  text: { key: "case-now-meeting-paused-none" },
+                  section: "meeting",
+                  since: meeting.paused,
+                }),
+        );
+      }
+    }
+
     // What ONE recorded it waits for, when nothing above says it already.
     if (input.waiting && !SAID_BY_FACTS.has(input.waiting) && input.status !== "filed") {
       const line = waitItem(input.waiting, input.waitingSince);
@@ -1457,6 +1536,7 @@ export const SECTION_ANCHOR: Record<CaseSection, string> = {
   dossier: "case-dossier",
   timeline: "case-timeline",
   tasks: "case-tasks",
+  meeting: "case-meeting",
 };
 
 /**
@@ -1514,6 +1594,7 @@ export function sectionOfEvent(kind: string): CaseSection | null {
   if (kind.startsWith("notices_")) return "notices";
   if (kind.startsWith("complaint_")) return "complaints";
   if (kind.startsWith("dossier_")) return "dossier";
+  if (kind.startsWith("meeting_") || kind === "case_paused" || kind === "case_resumed") return "meeting";
   if (kind === "court_moved") return "proceedings";
   if (
     kind === "claim_set" ||

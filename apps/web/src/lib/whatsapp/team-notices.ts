@@ -95,6 +95,34 @@ export async function tellPersonCalled(
 }
 
 /**
+ * ONE booked a meeting with a lawyer at the client's choice, or the client called it off (0350): the lawyer is told on
+ * the bell and in their browser, opening the conversation. Never throws.
+ */
+export async function tellMeetingLawyer(
+  service: SupabaseClient,
+  conversationId: string,
+  lawyerId: string | null,
+  what: "booked" | "cancelled",
+  when: string,
+  pausedSeq: number | null,
+  /** Who of the firm set the time, when a person did. */
+  by: string | null = null,
+): Promise<void> {
+  if (!lawyerId) return;
+  try {
+    const contact = (await conversationContactName(service, conversationId)) ?? "";
+    const write = (copy: BellCopy) =>
+      what === "booked" ? copy.meetingBooked(contact, when, pausedSeq, by) : copy.meetingCancelled(contact, when);
+    await tellTeam([lawyerId], write, {
+      ...conversationNotice(conversationId),
+      bell: true,
+    });
+  } catch {
+    // A notice: the meeting is already kept, and holds the lawyer's time.
+  }
+}
+
+/**
  * A client wrote in a conversation a person of the firm holds (0327): that person is told in their browser, where
  * they allowed it, with the client's name and the start of the message. Never throws.
  */

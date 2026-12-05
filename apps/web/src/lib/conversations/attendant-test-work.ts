@@ -240,14 +240,30 @@ export async function simulateClient(
   }).catch(() => null);
   if (!run || run.kind !== "finished") return null;
   const answer = modelAnswerOf(run.output);
+  const lawyerOfCase =
+    typeof testCase.facts.advogado === "string" && testCase.facts.advogado ? testCase.facts.advogado : null;
+  if (answer && answer.meeting !== "nao")
+    // The times are the lawyer's, read from the Agenda: the test phone sends nothing and books nothing, so it says
+    // what ONE would do.
+    return {
+      reply: null,
+      note: clientNote({
+        seq: testCase.seq,
+        answered: false,
+        called: false,
+        lawyer: lawyerOfCase,
+        flagged: false,
+        meeting: answer.meeting,
+      }),
+      state: { greeted: false, asked: null, presented: true, team: false, triage: false },
+    };
   const drafted = cleanReply(answer?.reply);
   // What the bar's rules weigh (a promise, a price, pressure) never goes as ONE's word: a person would answer.
   const flagged = drafted ? checkMessage(drafted).length > 0 : false;
   const called = flagged || !answer || Boolean(answer.callPerson) || answer.intent === "parar";
   const reply =
     drafted && !flagged ? drafted : called ? await words(service, orgId, "called_person", calledMessage) : null;
-  const lawyer =
-    typeof testCase.facts.advogado === "string" && testCase.facts.advogado ? testCase.facts.advogado : null;
+  const lawyer = lawyerOfCase;
   return {
     reply,
     note: clientNote({

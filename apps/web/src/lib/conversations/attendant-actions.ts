@@ -99,13 +99,25 @@ export async function moveColleague(id: string, direction: "up" | "down", area: 
 
 export type MeetingSpan = { dia: number; de: string; ate: string };
 
-/** A lawyer's hours for meetings, all at once: the lawyer's own, or anybody's for who manages the attendant. */
+/**
+ * A lawyer's hours for meetings, all at once, and how they meet (0350: `forma` a call on the firm's WhatsApp, their
+ * video room `sala`, or the firm's office): the lawyer's own, or anybody's for who manages the attendant.
+ */
 export async function setMeetingHours(
   member: string,
-  input: { minutos: number; intervalo: number; horarios: MeetingSpan[] },
+  input: {
+    minutos: number;
+    intervalo: number;
+    horarios: MeetingSpan[];
+    forma?: "ligacao" | "video" | "escritorio";
+    sala?: string | null;
+  },
 ): Promise<AttendantResult> {
   if (!/^[0-9a-f-]{36}$/i.test(member)) return { ok: false, code: "not_lawyer" };
   const spans = Array.isArray(input.horarios) ? input.horarios.slice(0, 40) : [];
+  const forma =
+    input.forma === "video" || input.forma === "escritorio" || input.forma === "ligacao" ? input.forma : null;
+  const sala = typeof input.sala === "string" ? input.sala.trim().slice(0, 300) : "";
   return call("set_meeting_hours", (orgId) => ({
     target_org: orgId,
     target_member: member,
@@ -113,6 +125,8 @@ export async function setMeetingHours(
       minutos: Number(input.minutos),
       intervalo: Number(input.intervalo),
       horarios: spans.map((span) => ({ dia: Number(span.dia), de: String(span.de), ate: String(span.ate) })),
+      ...(forma ? { forma } : {}),
+      ...(sala ? { sala } : {}),
     },
   }));
 }

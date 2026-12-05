@@ -1,4 +1,5 @@
 import { DOCUMENT_KIND_KEY, type DocumentKind } from "@/lib/cases/cases";
+import type { ContactMeetings } from "@/lib/conversations/meetings";
 import type { WaitingReply } from "@/lib/conversations/reply";
 import type { FirmFunction, OrgRole } from "@/lib/firm/roles";
 import type { PageScope } from "@/lib/modules/offer";
@@ -372,6 +373,11 @@ export type ThreadEvent = {
   /** Who received the conversation, for `passed` (0327), and the note left for them. */
   toName?: string | null;
   note?: string | null;
+  /** A meeting's moment and its lawyer, for `meeting_booked` and `meeting_changed` (0350). */
+  when?: string | null;
+  lawyer?: string | null;
+  /** The case stayed paused until the meeting set, for `meeting_booked`. */
+  paused?: boolean;
 };
 
 /**
@@ -452,6 +458,46 @@ export function eventWords(event: ThreadEvent): {
                   : { key: "inbox-event-routed-ask", values: {} };
     case "set_aside":
       return { key: "inbox-event-set-aside", values: { reason: event.reason ?? "" } };
+    case "case_paused":
+      return { key: "inbox-event-case-paused", values: { seq: event.seq ?? 0 } };
+    case "pause_ended":
+      return event.way === "desfeita"
+        ? event.actorName
+          ? { key: "inbox-event-pause-undone", values: { seq: event.seq ?? 0, name: event.actorName } }
+          : { key: "inbox-event-pause-undone-unnamed", values: { seq: event.seq ?? 0 } }
+        : event.way === "encerrar"
+          ? { key: "inbox-event-pause-closed", values: { seq: event.seq ?? 0 } }
+          : { key: "inbox-event-pause-ended", values: { seq: event.seq ?? 0 } };
+    case "meeting_booked": {
+      const values = { lawyer: event.lawyer ?? "", when: event.when ?? "", seq: event.seq ?? 0 };
+      if (event.actorName)
+        return { key: "inbox-event-meeting-booked-by", values: { ...values, name: event.actorName } };
+      if (event.way === "moved") return { key: "inbox-event-meeting-moved", values };
+      return event.paused && event.seq
+        ? { key: "inbox-event-meeting-booked-paused", values }
+        : { key: "inbox-event-meeting-booked", values };
+    }
+    case "meeting_changed": {
+      const values = { when: event.when ?? "", name: event.actorName ?? "" };
+      // Who decided may have left the firm: the line then says what was decided only.
+      const named = (key: string) => ({ key: event.actorName ? key : `${key}-unnamed`, values });
+      switch (event.way) {
+        case "cancelled_by_client":
+          return event.when
+            ? { key: "inbox-event-meeting-cancelled", values }
+            : { key: "inbox-event-meeting-ask-cancelled", values: {} };
+        case "seguir":
+          return named("inbox-event-meeting-go-on");
+        case "remarcar":
+          return named("inbox-event-meeting-again");
+        case "faltou":
+          return named("inbox-event-meeting-missed");
+        case "encerrar":
+          return named("inbox-event-meeting-closed");
+        default:
+          return { key: "inbox-event-other", values: {} };
+      }
+    }
     case "came_from_ad":
       return event.reason
         ? { key: "inbox-event-came-from-ad", values: { headline: event.reason } }
@@ -502,6 +548,8 @@ export type InboxData = {
     contact: ContactCard | null;
     /** The open tasks of the conversation and the board's columns (0320); null when they could not be read. */
     tasks: { open: TaskCard[]; columns: TaskColumn[] } | null;
+    /** The meetings with a lawyer and the cases paused until one (0350); null when they could not be read. */
+    meetings: ContactMeetings | null;
   } | null;
   /** The approved templates of the selected conversation's account. */
   templates: TemplateOption[];

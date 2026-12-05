@@ -78,6 +78,7 @@ describe("the platform's sweeps (2026-11-04)", () => {
         "lead-followups",
         "maintenance",
         "market-reading",
+        "meeting-reminders",
         "newsletter",
         "package-signatures",
         "passenger-welcome",
@@ -128,6 +129,7 @@ describe("the platform's sweeps (2026-11-04)", () => {
       "newsletter",
       "radar-sources",
       "bill-reminders",
+      "meeting-reminders",
       "team-exits",
     ]) {
       expect(clockOnly, key).toContain(key);

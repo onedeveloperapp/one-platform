@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mayBeAtCourt, oneFilingOf } from "@/lib/cases/filing";
+import { mayBeAtCourt, oneFilingOf, pauseHolds } from "@/lib/cases/filing";
 import type { QueuedFiling } from "@/lib/cases/filing-facts";
 import {
   inQueueView,
@@ -105,6 +105,14 @@ describe("the views of the filing queue", () => {
     expect(mayBeAtCourt("ready", "filed")).toBe(false);
     expect(mayBeAtCourt("filed", "unknown")).toBe(false);
     expect(mayBeAtCourt("ready", null)).toBe(false);
+  });
+
+  it("holds a paused case's package only while its filing has not gone out (0351)", () => {
+    for (const status of [null, undefined, "owed", "claimed"]) expect(pauseHolds("case_paused", status)).toBe(true);
+    for (const status of ["sending", "confirming", "unknown", "filed", "refused", "failed"])
+      expect(pauseHolds("case_paused", status), status).toBe(false);
+    expect(pauseHolds("contact_missing", null)).toBe(false);
+    expect(pauseHolds(null, null)).toBe(false);
   });
 
   it("knows its views and orders, and nothing else", () => {
