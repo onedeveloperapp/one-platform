@@ -8,7 +8,7 @@ import { Box, Button, Typography } from "@mui/material";
 import SidePanel from "@/components/product/side-panel";
 import StatusChip from "@/components/product/status-chip";
 import NiCalendar from "@/icons/nexture/ni-calendar";
-import { hearingCancelled, zoneWords } from "@/lib/agenda/agenda";
+import { type AgendaMeeting, hearingCancelled, zoneWords } from "@/lib/agenda/agenda";
 import {
   type AgendaBand,
   type AgendaCalendar,
@@ -23,15 +23,47 @@ import { cn } from "@/lib/utils";
 import { formatCnj } from "@flyee/rules";
 
 /**
- * Each calendar's name and colour (M7, item G): the hues of the palette on the dot and the square, never on the words,
- * which keep the text colours. Red is not a calendar's: it marks only a fatal deadline whose day passed.
+ * Each calendar's name and colour (M7, item G): the hues of the palette on the dot, the square and an hour's block
+ * (`block`, for the calendars with an hour), never on the words, which keep the text colours. Red is not a calendar's:
+ * it marks only a fatal deadline whose day passed.
  */
-export const CALENDAR_LOOK: Record<AgendaCalendar, { label: string; fill: string; border: string }> = {
-  prazos: { label: "agenda-cal-prazos", fill: "bg-accent-3", border: "border-accent-3" },
-  audiencias: { label: "agenda-cal-audiencias", fill: "bg-primary", border: "border-primary" },
-  publicacoes: { label: "agenda-cal-publicacoes", fill: "bg-accent-1", border: "border-accent-1" },
-  recesso: { label: "agenda-cal-recesso", fill: "bg-grey-300", border: "border-grey-300" },
-  tarefas: { label: "agenda-cal-tarefas", fill: "bg-secondary", border: "border-secondary" },
+export const CALENDAR_LOOK: Record<AgendaCalendar, { label: string; fill: string; border: string; block: string }> = {
+  prazos: {
+    label: "agenda-cal-prazos",
+    fill: "bg-accent-3",
+    border: "border-accent-3",
+    block: "bg-accent-3/10 border-accent-3 hover:bg-accent-3/20",
+  },
+  audiencias: {
+    label: "agenda-cal-audiencias",
+    fill: "bg-primary",
+    border: "border-primary",
+    block: "bg-primary/10 border-primary hover:bg-primary/20",
+  },
+  reunioes: {
+    label: "agenda-cal-reunioes",
+    fill: "bg-accent-2",
+    border: "border-accent-2",
+    block: "bg-accent-2/10 border-accent-2 hover:bg-accent-2/20",
+  },
+  publicacoes: {
+    label: "agenda-cal-publicacoes",
+    fill: "bg-accent-1",
+    border: "border-accent-1",
+    block: "bg-accent-1/10 border-accent-1 hover:bg-accent-1/20",
+  },
+  recesso: {
+    label: "agenda-cal-recesso",
+    fill: "bg-grey-300",
+    border: "border-grey-300",
+    block: "bg-grey-100 border-grey-300 hover:bg-grey-200",
+  },
+  tarefas: {
+    label: "agenda-cal-tarefas",
+    fill: "bg-secondary",
+    border: "border-secondary",
+    block: "bg-secondary/10 border-secondary hover:bg-secondary/20",
+  },
 };
 
 const ASKS_KEY: Record<PublicationAsk, string> = {
@@ -60,6 +92,21 @@ export function ItemDot({ item, className }: { item: CalendarItem; className?: s
 }
 
 const shortDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
+
+/** How a meeting happens, in the words the attendant's hours use (0341). */
+const MEETING_MODE_KEY: Record<AgendaMeeting["mode"], string> = {
+  call: "attendant-hours-mode-call",
+  video: "attendant-hours-mode-video",
+  office: "attendant-hours-mode-office",
+};
+
+/** How the case went on after a meeting, once decided (0350). */
+const MEETING_OUTCOME_KEY: Record<NonNullable<AgendaMeeting["outcome"]>, string> = {
+  seguir: "agenda-meeting-seguir",
+  remarcar: "agenda-meeting-remarcar",
+  faltou: "agenda-meeting-faltou",
+  encerrar: "agenda-meeting-encerrar",
+};
 
 export type ItemWords = {
   /** What the item is, with its hour and its case: the line of a cell and the head of the day's panel. */
@@ -102,6 +149,26 @@ export function useItemWords(colleagues: readonly Colleague[]): (item: CalendarI
         ),
         cancelled: false,
         done: task.done,
+      };
+    }
+    if (source.kind === "meeting") {
+      const meeting = source.meeting;
+      const lawyer = nameOf(meeting.people[0] ?? null);
+      return {
+        title: join(
+          t("agenda-meeting-time", { from: item.time ?? "", to: source.endTime }),
+          meeting.contact ? t("agenda-meeting", { contact: meeting.contact }) : t("agenda-meeting-unnamed"),
+          seq(meeting.caseSeq),
+        ),
+        detail: [
+          t(MEETING_MODE_KEY[meeting.mode]),
+          lawyer ? t("agenda-meeting-with", { name: lawyer }) : null,
+          meeting.outcome ? t(MEETING_OUTCOME_KEY[meeting.outcome]) : null,
+          meeting.status === "scheduled" && meeting.blocks ? t("agenda-meeting-blocks") : null,
+          meeting.byOne ? t("agenda-meeting-by-one") : null,
+        ].filter((part): part is string => Boolean(part)),
+        cancelled: false,
+        done: false,
       };
     }
     const entry = source.entry;
@@ -165,7 +232,10 @@ export function useBandWords(): (band: AgendaBand) => string {
   };
 }
 
-/** Where an item leads: its task, the publications (one of no case yet), and its case. */
+/**
+ * Where an item leads: its task, the publications (one of no case yet), a meeting's card on its case or, with no case,
+ * its conversation, and its case.
+ */
 function itemLinks(item: CalendarItem): { key: string; href: string; label: string }[] {
   const source = item.source;
   const { caseId } = itemCase(item);
@@ -174,6 +244,14 @@ function itemLinks(item: CalendarItem): { key: string; href: string; label: stri
     links.push({ key: "task", href: `/tarefas?tarefa=${source.task.id}`, label: "agenda-item-open-task" });
   if (source.kind === "publication" && !caseId)
     links.push({ key: "publications", href: "/publicacoes", label: "agenda-item-publications" });
+  if (source.kind === "meeting") {
+    if (caseId) return [{ key: "meeting", href: `/casos/${caseId}#case-meeting`, label: "agenda-item-open-meeting" }];
+    if (source.meeting.conversationId) {
+      const href = `/atendimento?c=${source.meeting.conversationId}`;
+      return [{ key: "conversation", href, label: "agenda-item-open-conversation" }];
+    }
+    return [];
+  }
   if (caseId) links.push({ key: "case", href: `/casos/${caseId}`, label: "agenda-open-case" });
   return links;
 }

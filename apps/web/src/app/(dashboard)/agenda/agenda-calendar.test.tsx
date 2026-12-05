@@ -100,6 +100,27 @@ const items = readAgendaItems(
       },
     ],
     court_places: [{ court: "TJGO", kind: "juizado", system: "projudi", comarca: "Goiânia" }],
+    // Lúcia's meeting with Caio on the 17th, set by ONE, her case paused until it (0352).
+    meetings: [
+      {
+        id: "m1",
+        status: "scheduled",
+        outcome: null,
+        starts_at: "2026-11-17T17:00:00Z",
+        ends_at: "2026-11-17T17:30:00Z",
+        mode: "office",
+        time_zone: "America/Sao_Paulo",
+        contact: "Lúcia Andrade",
+        blocks: true,
+        by_one: true,
+        conversation_id: "w1",
+        case_id: "c3",
+        case_seq: 14,
+        is_test: false,
+        changed_at: null,
+        people: [CAIO],
+      },
+    ],
     duration_minutes: 60,
   },
   2,
@@ -255,6 +276,29 @@ describe("the Agenda in calendars", { timeout: 60_000 }, () => {
     // A publication of no case yet leads to the publications; a task to its own panel on the board.
     expect(within(panel).getByRole("link", { name: "Ver nas publicações" }).getAttribute("href")).toBe("/publicacoes");
     expect(within(panel).getByRole("link", { name: "Abrir a tarefa" }).getAttribute("href")).toBe("/tarefas?tarefa=t1");
+  });
+
+  it("draws a meeting with a lawyer in its calendar, leading to its card on the case (0352)", async () => {
+    const onPlace = vi.fn();
+    render(<Screen onPlace={onPlace} />);
+    const seventeenth = await monthDay(/17 de novembro: 1 item/);
+    fireEvent.click(within(side()).getByRole("button", { name: "Reuniões" }));
+    expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ calendarsOff: ["reunioes"] }), "replace");
+    fireEvent.click(seventeenth);
+    const panel = await screen.findByRole("dialog", {}, { timeout: 15_000 });
+    expect(within(panel).getByText("Reuniões")).toBeTruthy();
+    expect(within(panel).getByText("14:00 às 14:30 · Reunião com Lúcia Andrade · #14")).toBeTruthy();
+    expect(
+      within(panel).getByText("No escritório · Com Caio Rocha · O caso fica parado até ela · Marcada pelo ONE"),
+    ).toBeTruthy();
+    expect(within(panel).getByRole("link", { name: "Ver a reunião no caso" }).getAttribute("href")).toBe(
+      "/casos/c3#case-meeting",
+    );
+  });
+
+  it("hides a meeting with its lawyer switched off", async () => {
+    render(<Screen place={{ peopleOff: [CAIO] }} />);
+    await monthDay(/17 de novembro: nada/);
   });
 
   it("marks a fatal deadline whose day passed in the tone of risk, and only that", async () => {

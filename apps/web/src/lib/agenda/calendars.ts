@@ -3,6 +3,7 @@ import {
   agendaEntries,
   type AgendaEntry,
   type AgendaItems,
+  type AgendaMeeting,
   type AgendaMode,
   type AgendaPublication,
   type AgendaTask,
@@ -11,6 +12,7 @@ import {
   entryId,
   entryTime,
   isAgendaMode,
+  localOf,
 } from "@/lib/agenda/agenda";
 import { comarcaKey, inYearEndSuspension, nationalHoliday } from "@flyee/rules/deadlines";
 
@@ -20,11 +22,12 @@ import { comarcaKey, inYearEndSuspension, nationalHoliday } from "@flyee/rules/d
  * deadline. Pure: the screen hands in what the database answered and the day it is.
  *
  * A person switched off hides what is theirs (the hearings they go to, their tasks); what is the whole firm's (the
- * deadlines, the publications, the courts' days) stays. A calendar whose front is not built (the meetings, the
- * campaigns, the interviews) is no calendar here: it has no source, and a calendar with no source is never drawn.
+ * deadlines, the publications, the courts' days) stays. A calendar whose front is not built (the campaigns, the
+ * interviews) is no calendar here: it has no source, and a calendar with no source is never drawn. The meetings with a
+ * lawyer joined with their front (0352): each at its day and hour in Brasília, the lawyer's.
  */
 
-export const AGENDA_CALENDARS = ["prazos", "audiencias", "publicacoes", "recesso", "tarefas"] as const;
+export const AGENDA_CALENDARS = ["prazos", "audiencias", "reunioes", "publicacoes", "recesso", "tarefas"] as const;
 export type AgendaCalendar = (typeof AGENDA_CALENDARS)[number];
 export const isAgendaCalendar = (value: unknown): value is AgendaCalendar =>
   (AGENDA_CALENDARS as readonly unknown[]).includes(value);
@@ -43,7 +46,8 @@ export function publicationAsks(publication: Pick<AgendaPublication, "category" 
 export type CalendarSource =
   | { kind: "entry"; entry: AgendaEntry }
   | { kind: "publication"; publication: AgendaPublication; asks: PublicationAsk }
-  | { kind: "task"; task: AgendaTask };
+  | { kind: "task"; task: AgendaTask }
+  | { kind: "meeting"; meeting: AgendaMeeting; endTime: string };
 
 /** One item of a calendar on one day. */
 export type CalendarItem = {
@@ -66,6 +70,7 @@ const RANK: Record<string, number> = {
   oral: 1,
   hearing: 2,
   session: 2,
+  meeting: 2,
   publication: 3,
   task: 4,
   internal: 5,
@@ -87,6 +92,9 @@ export function itemCase(item: CalendarItem): { caseId: string | null; caseSeq: 
   if (source.kind === "task") {
     return { caseId: source.task.caseId, caseSeq: source.task.caseSeq, isTest: source.task.isTest };
   }
+  if (source.kind === "meeting") {
+    return { caseId: source.meeting.caseId, caseSeq: source.meeting.caseSeq, isTest: source.meeting.isTest };
+  }
   const entry = source.entry;
   const of =
     entry.kind === "hearing"
@@ -99,8 +107,9 @@ export function itemCase(item: CalendarItem): { caseId: string | null; caseSeq: 
 
 /**
  * Every item of the days from `from` to `to`, each in its calendar, in the order of its day: the deadlines (fatal and
- * internal) the whole firm's, the hearings and the sessions with who answers for them, the publications on the day
- * the DJEN made them available, and the tasks of a person with a day.
+ * internal) the whole firm's, the hearings and the sessions with who answers for them, the meetings with a lawyer at
+ * their hour in Brasília, the publications on the day the DJEN made them available, and the tasks of a person with a
+ * day.
  */
 export function calendarItems(items: AgendaItems, from: string, to: string, today: string): CalendarItem[] {
   const within = (day: string) => day >= from && day <= to;
@@ -127,6 +136,21 @@ export function calendarItems(items: AgendaItems, from: string, to: string, toda
       people,
       overdue: false,
       source: { kind: "entry", entry },
+    });
+  }
+  for (const meeting of items.meetings ?? []) {
+    const start = localOf(meeting.startsAt, meeting.timeZone);
+    if (!within(start.day)) continue;
+    const end = localOf(meeting.endsAt, meeting.timeZone);
+    out.push({
+      id: `meeting:${meeting.id}`,
+      calendar: "reunioes",
+      day: start.day,
+      time: start.time,
+      people: meeting.people,
+      overdue: false,
+      // A meeting that ends on another day says its end as the day's last minute.
+      source: { kind: "meeting", meeting, endTime: end.day === start.day ? end.time : "23:59" },
     });
   }
   for (const publication of items.publications ?? []) {
@@ -321,7 +345,10 @@ export const bandsOn = (bands: readonly AgendaBand[], day: string): AgendaBand[]
 
 // ---------- The week's hours ----------
 
-/** The hours a week or a day draws: from 7 to 20 o'clock, widened to the earliest and the latest item with an hour. */
+/**
+ * The hours a week or a day draws: from 7 to 20 o'clock, widened to the earliest and the latest item with an hour (a
+ * meeting to the hour it ends in).
+ */
 export function hoursOf(items: readonly CalendarItem[]): { first: number; last: number } {
   let first = 7;
   let last = 20;
@@ -331,6 +358,11 @@ export function hoursOf(items: readonly CalendarItem[]): { first: number; last: 
     if (Number.isNaN(hour)) continue;
     first = Math.min(first, hour);
     last = Math.max(last, Math.min(hour + 1, 24));
+    if (item.source.kind === "meeting") {
+      const end = item.source.endTime;
+      const endHour = Number.parseInt(end.slice(0, 2), 10) + (end.slice(3, 5) === "00" ? 0 : 1);
+      if (!Number.isNaN(endHour)) last = Math.max(last, Math.min(endHour, 24));
+    }
   }
   return { first, last };
 }
@@ -342,6 +374,59 @@ export function hourShare(time: string, first: number, last: number): number {
   if (Number.isNaN(hour) || Number.isNaN(minute) || last <= first) return 0;
   const share = (hour + minute / 60 - first) / (last - first);
   return Math.min(Math.max(share, 0), 1);
+}
+
+const minutesOf = (time: string) => Number.parseInt(time.slice(0, 2), 10) * 60 + Number.parseInt(time.slice(3, 5), 10);
+
+/**
+ * How long an item with an hour stands in the grid, in minutes: a hearing the firm's duration, a session an hour, a
+ * meeting from its start to its end (a quarter of an hour at least), the limit to register half an hour.
+ */
+export function itemMinutes(item: CalendarItem, hearingMinutes: number): number {
+  if (item.source.kind === "meeting" && item.time) {
+    return Math.max(minutesOf(item.source.endTime) - minutesOf(item.time), 15);
+  }
+  if (item.source.kind !== "entry") return 30;
+  if (item.source.entry.kind === "hearing") return hearingMinutes;
+  if (item.source.entry.kind === "session") return 60;
+  return 30;
+}
+
+/**
+ * Items of one day that meet in time stand side by side: each its lane, and each group of items that meet (one with
+ * another, or through a third) as many lanes as it needs. An item that meets none takes the day's whole width: a
+ * hearing at 14:00 beside a meeting at 14:30 once halved a meeting at 10:00 too.
+ */
+export function itemLanes(
+  items: readonly CalendarItem[],
+  hearingMinutes: number,
+): Map<string, { lane: number; lanes: number }> {
+  const placed = new Map<string, { lane: number; lanes: number }>();
+  const sorted = items
+    .filter((item) => item.time !== null)
+    .sort((a, b) => minutesOf(a.time!) - minutesOf(b.time!) || a.id.localeCompare(b.id));
+  let group: string[] = [];
+  let ends: number[] = [];
+  let groupEnd = -1;
+  const close = () => {
+    for (const id of group) placed.get(id)!.lanes = ends.length;
+    group = [];
+    ends = [];
+    groupEnd = -1;
+  };
+  for (const item of sorted) {
+    const start = minutesOf(item.time!);
+    if (group.length > 0 && start >= groupEnd) close();
+    const free = ends.findIndex((end) => end <= start);
+    const lane = free === -1 ? ends.length : free;
+    const end = start + itemMinutes(item, hearingMinutes);
+    ends[lane] = end;
+    groupEnd = Math.max(groupEnd, end);
+    group.push(item.id);
+    placed.set(item.id, { lane, lanes: 1 });
+  }
+  close();
+  return placed;
 }
 
 // ---------- The address ----------

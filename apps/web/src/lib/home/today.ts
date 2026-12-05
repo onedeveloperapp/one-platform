@@ -69,6 +69,11 @@ export type HomeNumbers = {
   teamSeconds: SpanSeconds;
   /** The conversations that wait for a person of the firm now. */
   teamWaiting: number;
+  /**
+   * The meetings with a lawyer booked in the span (0346), never one called off; null when the database does not say
+   * them, and then never drawn as zero.
+   */
+  meetings: SpanCount | null;
   /** The people the firm came to know who got in touch, by the channel they came by, the largest first. */
   leads: SpanCount & { channels: ChannelCount[] };
 };
@@ -91,6 +96,7 @@ export function homeNumbersOf(raw: unknown): HomeNumbers | null {
     oneSeconds: seconds(answer.one_seconds),
     teamSeconds: seconds(answer.team_seconds),
     teamWaiting: whole(answer.team_waiting),
+    meetings: answer.meetings && typeof answer.meetings === "object" ? span(answer.meetings) : null,
     leads: {
       ...span(leads),
       channels: Object.entries(record(leads.channels))
@@ -130,8 +136,8 @@ export function durationMove(span: SpanSeconds): { sign: "+" | "-"; amount: Said
 // ---------- Who waits for the team ----------
 
 /**
- * The conversations that wait for a person of the firm now (0332, by the attendance screen's "Esperando você"): the
- * lines of the center, and how many.
+ * The conversations that wait for a person of the firm now (0332, by the attendance screen's "Esperando você"; a
+ * meeting held and not decided too, 0352): the lines of the center, and how many.
  */
 export function teamWaitsOf(raw: unknown): { items: ConversationCalled[]; total: number } | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -150,6 +156,9 @@ export function teamWaitsOf(raw: unknown): { items: ConversationCalled[]; total:
           since: text(row.since),
           late: row.late === true,
           approval: row.approval === true,
+          meetingId: text(row.meeting_id),
+          caseId: text(row.case_id),
+          caseSeq: typeof row.case_seq === "number" ? row.case_seq : null,
         },
       ];
     }),

@@ -54,6 +54,7 @@ describe("the numbers", () => {
       one_seconds: { now: 38, before: 42 },
       team_seconds: { now: null, before: 1320 },
       team_waiting: 2,
+      meetings: { now: 5, before: 3 },
       leads: { now: 21, before: 15, channels: { ads: 6, none: 12, referral: 3, agency: 0 } },
     });
     expect(numbers).toMatchObject({
@@ -61,6 +62,7 @@ describe("the numbers", () => {
       oneSeconds: { now: 38, before: 42 },
       teamSeconds: { now: null, before: 1320 },
       teamWaiting: 2,
+      meetings: { now: 5, before: 3 },
     });
     expect(numbers?.leads.channels.map((channel) => [channel.key, channel.count])).toEqual([
       ["none", 12],
@@ -68,6 +70,8 @@ describe("the numbers", () => {
       ["referral", 3],
     ]);
     expect(homeNumbersOf(null)).toBeNull();
+    // A database that does not say the meetings leaves their card undrawn, never a zero.
+    expect(homeNumbersOf({ team_waiting: 0 })?.meetings).toBeNull();
   });
 
   it("names every channel with words of the catalog", () => {
@@ -95,12 +99,23 @@ describe("the numbers", () => {
 });
 
 describe("who waits for the team", () => {
-  it("reads each conversation, a reason only when ONE called a person, and a reply of ONE's waiting to be sent", () => {
+  it("reads each conversation, a reason only when ONE called a person, a reply of ONE's waiting to be sent, and a meeting nobody decided", () => {
     expect(
       teamWaitsOf({
         items: [
           { conversation_id: "c1", contact: "Marina", reason: "Quer falar com um advogado.", since: "x", late: true },
           { conversation_id: "c2", contact: "", reason: null, approval: true, since: null, late: false },
+          {
+            conversation_id: "c3",
+            contact: "Lúcia",
+            reason: null,
+            approval: false,
+            since: "y",
+            late: true,
+            meeting_id: "m1",
+            case_id: "k27",
+            case_seq: 27,
+          },
           { contact: "Sem conversa" },
         ],
         total: 5,
@@ -114,8 +129,32 @@ describe("who waits for the team", () => {
           since: "x",
           late: true,
           approval: false,
+          meetingId: null,
+          caseId: null,
+          caseSeq: null,
         },
-        { conversationId: "c2", contact: "", reason: "", since: null, late: false, approval: true },
+        {
+          conversationId: "c2",
+          contact: "",
+          reason: "",
+          since: null,
+          late: false,
+          approval: true,
+          meetingId: null,
+          caseId: null,
+          caseSeq: null,
+        },
+        {
+          conversationId: "c3",
+          contact: "Lúcia",
+          reason: "",
+          since: "y",
+          late: true,
+          approval: false,
+          meetingId: "m1",
+          caseId: "k27",
+          caseSeq: 27,
+        },
       ],
       total: 5,
     });

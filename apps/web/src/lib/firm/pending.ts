@@ -68,6 +68,13 @@ export type ConversationCalled = {
   late: boolean;
   /** An answer of ONE waits for a person's "Enviar" (0332, the attendance screen's rule). */
   approval?: boolean;
+  /**
+   * A meeting with a lawyer held that nobody decided by the end of the next day (0352): the conversation waits for how
+   * its case goes on, decided on the case's card of the meeting.
+   */
+  meetingId?: string | null;
+  caseId?: string | null;
+  caseSeq?: number | null;
 };
 
 /** A signature that waits for somebody of the firm (migration 0053): a signed file a client sent back, or an outcome nobody can tell. */
@@ -361,6 +368,10 @@ export function conversationWaitDetail(called: ConversationCalled, now: Date): P
   return { key: `pending-conversation-waits-${unit}-${why}`, values: waited };
 }
 
+/** Whether what a conversation waits for is only the decision after a meeting (0352). */
+export const meetingOwed = (called: ConversationCalled): boolean =>
+  Boolean(called.meetingId) && called.reason.trim() === "" && called.approval !== true;
+
 /** The conversations of the center from the team's waits (0332), in place of the calls of 0048. */
 type TeamWaits = { items: ConversationCalled[]; total: number } | null;
 export function withTeamWaits(pending: FirmPending, waits: TeamWaits): FirmPending;
@@ -534,8 +545,25 @@ export function pendingGroups(
     });
   }
   // Each conversation that waits for a person of the firm, with how long and why: one that waited the setting's
-  // minutes is late.
+  // minutes is late. A meeting held with nobody deciding how its case goes on is said so, and leads to its card, unless
+  // the conversation also waits for a reply (ONE called a person, or an answer waits for "Enviar").
   for (const called of pending.conversationsCalled) {
+    if (meetingOwed(called)) {
+      groups[called.late ? "late" : "one"].push({
+        id: `conversation:${called.conversationId}`,
+        href: called.caseId ? `/casos/${called.caseId}#case-meeting` : `/atendimento?c=${called.conversationId}`,
+        tag: { key: "pending-tag-meeting" },
+        label: called.contact
+          ? { key: "pending-meeting", values: { contact: called.contact } }
+          : { key: "pending-meeting-unnamed" },
+        detail:
+          typeof called.caseSeq === "number"
+            ? { key: "pending-meeting-detail", values: { seq: called.caseSeq } }
+            : { key: "pending-meeting-detail-plain" },
+        count: 1,
+      });
+      continue;
+    }
     groups[called.late ? "late" : "one"].push({
       id: `conversation:${called.conversationId}`,
       href: `/atendimento?c=${called.conversationId}`,

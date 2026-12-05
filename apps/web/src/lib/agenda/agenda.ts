@@ -105,6 +105,31 @@ export type AgendaPublication = {
   isTest: boolean;
 };
 
+/**
+ * A meeting with a lawyer (0350, on the agenda by 0352): set, or held and decided; never one cancelled. Its people are
+ * the lawyer while of the firm; its contact is the client as the firm saved them.
+ */
+export type AgendaMeeting = {
+  id: string;
+  status: "scheduled" | "done";
+  /** How the case went on, once decided. */
+  outcome: "seguir" | "remarcar" | "faltou" | "encerrar" | null;
+  startsAt: string;
+  endsAt: string;
+  mode: "call" | "video" | "office";
+  timeZone: string;
+  contact: string;
+  /** The case waits paused until it. */
+  blocks: boolean;
+  byOne: boolean;
+  conversationId: string | null;
+  caseId: string | null;
+  caseSeq: number | null;
+  isTest: boolean;
+  changedAt: string | null;
+  people: string[];
+};
+
 /** A day of a court's forensic calendar with no deadline (0034, read by 0333): closed, or with the terms suspended. */
 export type CourtDay = {
   court: string;
@@ -125,11 +150,12 @@ export type AgendaItems = {
   hearings: AgendaHearing[];
   sessions: AgendaSession[];
   durationMinutes: number;
-  /** The calendars only the screen draws (0320, 0333); the morning's e-mail and the calendar link never do. */
+  /** The calendars only the screen draws (0320, 0333, 0352); the morning's e-mail and the calendar link never do. */
   tasks?: AgendaTask[];
   publications?: AgendaPublication[];
   courtDays?: CourtDay[];
   courtPlaces?: CourtPlace[];
+  meetings?: AgendaMeeting[];
 };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -273,7 +299,47 @@ export function readAgendaItems(raw: unknown, internalDays: InternalDays | numbe
     publications: readPublications(answer.publications),
     courtDays: readCourtDays(answer.court_days),
     courtPlaces: readCourtPlaces(answer.court_places),
+    meetings: readMeetings(answer.meetings),
   };
+}
+
+const MEETING_MODES = ["call", "video", "office"] as const;
+const MEETING_OUTCOMES = ["seguir", "remarcar", "faltou", "encerrar"] as const;
+const moment = (value: unknown): string | null =>
+  typeof value === "string" && !Number.isNaN(Date.parse(value)) ? value : null;
+
+function readMeetings(raw: unknown): AgendaMeeting[] {
+  return list(raw).flatMap((row): AgendaMeeting[] => {
+    const id = text(row.id);
+    const startsAt = moment(row.starts_at);
+    if (!id || !startsAt || (row.status !== "scheduled" && row.status !== "done")) return [];
+    const mode = (MEETING_MODES as readonly unknown[]).includes(row.mode)
+      ? (row.mode as AgendaMeeting["mode"])
+      : "call";
+    const outcome = (MEETING_OUTCOMES as readonly unknown[]).includes(row.outcome)
+      ? (row.outcome as NonNullable<AgendaMeeting["outcome"]>)
+      : null;
+    return [
+      {
+        id,
+        status: row.status,
+        outcome,
+        startsAt,
+        endsAt: moment(row.ends_at) ?? startsAt,
+        mode,
+        timeZone: text(row.time_zone) ?? "America/Sao_Paulo",
+        contact: text(row.contact) ?? "",
+        blocks: row.blocks === true,
+        byOne: row.by_one === true,
+        conversationId: text(row.conversation_id),
+        caseId: text(row.case_id),
+        caseSeq: seqOf(row.case_seq),
+        isTest: row.is_test === true,
+        changedAt: text(row.changed_at),
+        people: ids(row.people),
+      },
+    ];
+  });
 }
 
 const seqOf = (value: unknown): number | null => (typeof value === "number" ? value : null);

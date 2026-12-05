@@ -7,6 +7,7 @@ import {
   type FirmPending,
   homeTiles,
   LINK_REASONS,
+  meetingOwed,
   pendingBadge,
   type PendingGroup,
   pendingGroups,
@@ -401,6 +402,48 @@ describe("the center of what waits for somebody", () => {
     });
   });
 
+  it("says a meeting held that nobody decided as the meeting, leading to its card on the case (0352)", () => {
+    const meeting = {
+      conversationId: CONVERSATION_A,
+      contact: "Lúcia",
+      reason: "",
+      approval: false,
+      since: new Date(NOW.getTime() - 3 * 3_600_000).toISOString(),
+      late: true,
+      meetingId: "e3520000-0000-4000-8000-0000000000a1",
+      caseId: CASE_A,
+      caseSeq: 27,
+    };
+    const noCase = {
+      ...meeting,
+      conversationId: CONVERSATION_B,
+      contact: "",
+      late: false,
+      caseId: null,
+      caseSeq: null,
+    };
+    const pending = withTeamWaits(QUIET, { items: [meeting, noCase], total: 2 });
+    const groups = pendingGroups(NOTHING, pending, ATTENDANCE, NOW);
+    expect(group(groups, "late")!.items[0]).toMatchObject({
+      id: `conversation:${CONVERSATION_A}`,
+      href: `/casos/${CASE_A}#case-meeting`,
+      tag: { key: "pending-tag-meeting" },
+      label: { key: "pending-meeting", values: { contact: "Lúcia" } },
+      detail: { key: "pending-meeting-detail", values: { seq: 27 } },
+    });
+    // A meeting of no case is decided in its conversation.
+    expect(group(groups, "one")!.items[0]).toMatchObject({
+      href: `/atendimento?c=${CONVERSATION_B}`,
+      label: { key: "pending-meeting-unnamed" },
+      detail: { key: "pending-meeting-detail-plain" },
+    });
+    // The conversation that also waits for a reply says the reply: the client waits first.
+    expect(meetingOwed(meeting)).toBe(true);
+    expect(meetingOwed({ ...meeting, reason: "Quer falar com um advogado." })).toBe(false);
+    expect(meetingOwed({ ...meeting, approval: true })).toBe(false);
+    expect(meetingOwed({ ...meeting, meetingId: null })).toBe(false);
+  });
+
   it("asks who decides in Equipe for the candidates nobody moved and a payroll left open (0332)", () => {
     const groups = pendingGroups(NOTHING, QUIET, PARTNER, NOW, null, null, null, null, null, null, null, {
       vacancies: [
@@ -649,8 +692,28 @@ describe("the center of what waits for somebody", () => {
           late: true,
         },
         { conversationId: CONVERSATION_B, contact: "", reason: "Reclamou do escritório.", since: null, late: false },
+        {
+          conversationId: CONVERSATION_A,
+          contact: "Lúcia",
+          reason: "",
+          since: null,
+          late: false,
+          meetingId: "e3520000-0000-4000-8000-0000000000a1",
+          caseId: CASE_A,
+          caseSeq: 27,
+        },
+        {
+          conversationId: CONVERSATION_B,
+          contact: "",
+          reason: "",
+          since: null,
+          late: false,
+          meetingId: "e3520000-0000-4000-8000-0000000000a2",
+          caseId: null,
+          caseSeq: null,
+        },
       ],
-      conversationsCalledTotal: 3,
+      conversationsCalledTotal: 5,
       signaturesToConfirm: [
         { envelopeId: ENVELOPE_A, caseId: CASE_A, seq: 7, client: "Mariana Duarte", status: "received", since: null },
         { envelopeId: ENVELOPE_B, caseId: CASE_B, seq: 8, client: "", status: "uncertain", since: null },

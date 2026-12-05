@@ -1,4 +1,5 @@
 import { readAgendaItems } from "./agenda";
+import type { CalendarItem } from "./calendars";
 import {
   agendaBands,
   agendaPlaceAddress,
@@ -8,6 +9,8 @@ import {
   hourShare,
   hoursOf,
   itemCase,
+  itemLanes,
+  itemMinutes,
   modeOf,
   publicationAsks,
   readCalendarsOff,
@@ -232,6 +235,134 @@ describe("each item in its calendar", () => {
     // Ana's deadline stays: a deadline is the whole firm's.
     expect(noAna.some((item) => item.id === "fatal:d1")).toBe(true);
     expect(noAna.some((item) => item.id === "task:t1")).toBe(true);
+  });
+});
+
+describe("the meetings with a lawyer (0352)", () => {
+  const withMeetings = readAgendaItems(
+    {
+      ...raw,
+      meetings: [
+        {
+          id: "m1",
+          status: "scheduled",
+          outcome: null,
+          starts_at: "2099-03-03T13:00:00Z",
+          ends_at: "2099-03-03T13:30:00Z",
+          mode: "office",
+          time_zone: "America/Sao_Paulo",
+          contact: "Lúcia Andrade",
+          blocks: true,
+          by_one: true,
+          conversation_id: "w1",
+          case_id: "c27",
+          case_seq: 27,
+          is_test: false,
+          people: [BRUNO],
+        },
+        {
+          id: "m2",
+          status: "done",
+          outcome: "seguir",
+          starts_at: "2099-03-04T22:30:00Z",
+          ends_at: "2099-03-04T23:30:00Z",
+          mode: "video",
+          contact: "",
+          blocks: false,
+          by_one: false,
+          conversation_id: "w2",
+          case_id: null,
+          case_seq: null,
+          people: [],
+        },
+        { id: "m3", status: "cancelled", starts_at: "2099-03-05T13:00:00Z", ends_at: "2099-03-05T13:30:00Z" },
+        { id: "m4", status: "scheduled", starts_at: null },
+      ],
+    },
+    0,
+  );
+  const all = calendarItems(withMeetings, "2099-03-01", "2099-03-31", "2099-03-03");
+
+  it("reads a meeting set or held, never one cancelled nor one with no time", () => {
+    expect(withMeetings.meetings?.map((meeting) => meeting.id)).toEqual(["m1", "m2"]);
+    expect(withMeetings.meetings?.[0]).toMatchObject({
+      mode: "office",
+      contact: "Lúcia Andrade",
+      blocks: true,
+      byOne: true,
+      caseId: "c27",
+      caseSeq: 27,
+      people: [BRUNO],
+    });
+    expect(withMeetings.meetings?.[1]).toMatchObject({ outcome: "seguir", timeZone: "America/Sao_Paulo", people: [] });
+  });
+
+  it("puts a meeting at its hour in Brasília, in its own calendar, by the lawyer's hour beside the hearings", () => {
+    expect(all.filter((item) => item.day === "2099-03-03").map((item) => [item.calendar, item.time])).toEqual([
+      ["reunioes", "10:00"],
+      ["audiencias", "14:00"],
+      ["publicacoes", null],
+      ["tarefas", null],
+    ]);
+    const held = all.find((item) => item.id === "meeting:m2");
+    expect(held).toMatchObject({ day: "2099-03-04", time: "19:30", people: [] });
+    expect(held?.source).toMatchObject({ kind: "meeting", endTime: "20:30" });
+    expect(itemCase(all.find((item) => item.id === "meeting:m1")!)).toEqual({
+      caseId: "c27",
+      caseSeq: 27,
+      isTest: false,
+    });
+  });
+
+  it("is its lawyer's: switched off with the calendar, or with the lawyer", () => {
+    expect(visibleItems(all, new Set(["reunioes"]), new Set()).some((item) => item.calendar === "reunioes")).toBe(
+      false,
+    );
+    const noBruno = visibleItems(all, new Set(), new Set([BRUNO]));
+    expect(noBruno.some((item) => item.id === "meeting:m1")).toBe(false);
+    // A meeting whose lawyer left the firm has no person, and stays.
+    expect(noBruno.some((item) => item.id === "meeting:m2")).toBe(true);
+  });
+
+  it("widens the week's hours to the hour a meeting ends in", () => {
+    expect(hoursOf(all.filter((item) => item.day === "2099-03-04"))).toEqual({ first: 7, last: 21 });
+  });
+
+  it("stands a block as long as it lasts, beside only what it meets", () => {
+    const day = all.filter((item) => item.day === "2099-03-03" && item.time !== null);
+    const meeting = day.find((item) => item.id === "meeting:m1")!;
+    const hearing = day.find((item) => item.calendar === "audiencias")!;
+    expect(itemMinutes(meeting, 60)).toBe(30);
+    expect(itemMinutes(hearing, 45)).toBe(45);
+    // Nothing meets at 10:00 nor at 14:00: each takes the whole day.
+    expect(Object.fromEntries(itemLanes(day, 60))).toEqual({
+      "meeting:m1": { lane: 0, lanes: 1 },
+      [hearing.id]: { lane: 0, lanes: 1 },
+    });
+    // A meeting at 14:30 meets the hearing: those two halve the day, the meeting at 10:00 keeps it whole.
+    const source = meeting.source;
+    if (source.kind !== "meeting") throw new Error("not a meeting");
+    const later: CalendarItem = {
+      ...meeting,
+      id: "meeting:later",
+      time: "14:30",
+      source: { ...source, endTime: "15:00" },
+    };
+    expect(Object.fromEntries(itemLanes([...day, later], 60))).toEqual({
+      "meeting:m1": { lane: 0, lanes: 1 },
+      [hearing.id]: { lane: 0, lanes: 2 },
+      "meeting:later": { lane: 1, lanes: 2 },
+    });
+  });
+
+  it("keeps the calendar switched off in the address, in the calendars' order", () => {
+    expect(readCalendarsOff("tarefas,reunioes")).toEqual(["tarefas", "reunioes"]);
+    expect(
+      agendaPlaceAddress(
+        { mode: "dia", day: "2099-03-04", calendarsOff: ["tarefas", "reunioes"], peopleOff: [], module: null },
+        "2099-03-03",
+      ),
+    ).toBe("/agenda?modo=dia&dia=2099-03-04&desligar=reunioes%2Ctarefas");
   });
 });
 

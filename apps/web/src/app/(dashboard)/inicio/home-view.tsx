@@ -164,6 +164,7 @@ const TAG_ICON: Record<string, ReactNode> = {
   "pending-tag-hearing": <NiCalendar size="medium" />,
   "pending-tag-calendar": <NiCalendar size="medium" />,
   "pending-tag-conversation": <NiMessages size="medium" />,
+  "pending-tag-meeting": <NiUsers size="medium" />,
   "pending-tag-message": <NiMessageCross size="medium" />,
   "pending-tag-approval": <NiListCheck size="medium" />,
   "pending-tag-publication": <NiInbox size="medium" />,
@@ -226,7 +227,7 @@ const WEEK_LINES = 3;
  * of the day to know what happened, what needs them and to go there: success is nothing waiting. Under the greeting
  * (with "Resumir a noite"), the numbers of the period beside the same span before; then what only the person decides
  * in one list, the late first, beside what ONE did one act at a time; then the week's cards, each drawn to who works on
- * it; and the portfolio and the way of the cases at the end. A number whose source is not built yet (the meetings, the
+ * it; and the portfolio and the way of the cases at the end. A number whose source is not built yet (the
  * content of the week) is never drawn, nor said as zero.
  */
 export default function HomeView({ state }: { state: HomeState }) {
@@ -674,7 +675,9 @@ function PeriodNumbers({ numbers, period }: { numbers: HomeNumbers; period: Home
           />
         }
       />
-      <Box className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <Box
+        className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2", numbers.meetings ? "xl:grid-cols-4" : "lg:grid-cols-3")}
+      >
         <NumberCard
           icon={<NiMessages size="medium" />}
           tone="secondary"
@@ -708,6 +711,16 @@ function PeriodNumbers({ numbers, period }: { numbers: HomeNumbers; period: Home
               : t("home-team-waiting-none")
           }
         />
+        {numbers.meetings ? (
+          <NumberCard
+            icon={<NiUsers size="medium" />}
+            tone="accent-2"
+            label={t("home-meetings")}
+            hint={t("home-meetings-hint")}
+            value={countText(numbers.meetings.now)}
+            comparison={countComparison(numbers.meetings)}
+          />
+        ) : null}
         <NumberCard
           icon={<NiUserPlus size="medium" />}
           tone="primary"

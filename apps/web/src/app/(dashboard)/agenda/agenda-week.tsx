@@ -1,12 +1,20 @@
 "use client";
 
-import { ItemDot, type ItemWords, useBandWords } from "./agenda-item";
+import { CALENDAR_LOOK, ItemDot, type ItemWords, useBandWords } from "./agenda-item";
 import { DayCards, longDay } from "./agenda-month";
 import { useTranslations } from "next-intl";
 
 import { Box, Card, Typography } from "@mui/material";
 
-import { type AgendaBand, bandsOn, type CalendarItem, hourShare, hoursOf } from "@/lib/agenda/calendars";
+import {
+  type AgendaBand,
+  bandsOn,
+  type CalendarItem,
+  hourShare,
+  hoursOf,
+  itemLanes,
+  itemMinutes,
+} from "@/lib/agenda/calendars";
 import { cn } from "@/lib/utils";
 
 /** The height of an hour in the grid, in rem. */
@@ -15,36 +23,16 @@ const HOUR = 3.5;
 const weekdayShort = (day: string) =>
   new Intl.DateTimeFormat("pt-BR", { weekday: "short", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
 const dayNumber = (day: string) => Number.parseInt(day.slice(8, 10), 10);
-const minutesOf = (time: string) => Number.parseInt(time.slice(0, 2), 10) * 60 + Number.parseInt(time.slice(3, 5), 10);
 
-/** How long an item with an hour stands in the grid: a hearing the firm's duration, a session an hour, the limit to register half an hour. */
-function lengthOf(item: CalendarItem, hearingMinutes: number): number {
-  if (item.source.kind !== "entry") return 30;
-  if (item.source.entry.kind === "hearing") return hearingMinutes;
-  if (item.source.entry.kind === "session") return 60;
-  return 30;
-}
-
-/** Items that meet in time stand side by side: each its lane, and the day as many lanes as it needs. */
-function lanesOf(items: readonly CalendarItem[], hearingMinutes: number): { lane: Map<string, number>; count: number } {
-  const lane = new Map<string, number>();
-  const ends: number[] = [];
-  const sorted = [...items].sort((a, b) => minutesOf(a.time!) - minutesOf(b.time!));
-  for (const item of sorted) {
-    const start = minutesOf(item.time!);
-    const free = ends.findIndex((end) => end <= start);
-    const at = free === -1 ? ends.length : free;
-    ends[at] = start + lengthOf(item, hearingMinutes);
-    lane.set(item.id, at);
-  }
-  return { lane, count: Math.max(ends.length, 1) };
-}
+/** A block shorter than this, in rem, says its title on one line: a meeting of half an hour has room for no more. */
+const ONE_LINE = 2.75;
 
 /**
  * The week, or one day (the canvas the owner approved on 2026-12-04): a row of "O dia todo" for what has no hour (the
  * deadlines, the publications, the tasks, the bands of days with no deadline) and the grid of the hours for the
- * hearings and the sessions, with who goes. The line of now is the primary's: red is kept for risk. On a phone the
- * week reads as the days' cards; one day keeps its grid, which fits.
+ * hearings, the sessions and the meetings with a lawyer, each in its calendar's colour and as long as it lasts
+ * (`itemMinutes`), side by side only with what it meets (`itemLanes`), with who goes. The line of now is the
+ * primary's: red is kept for risk. On a phone the week reads as the days' cards; one day keeps its grid, which fits.
  */
 export default function AgendaWeek({
   days,
@@ -176,7 +164,7 @@ export default function AgendaWeek({
         </Box>
         {days.map((day) => {
           const items = (byDay.get(day) ?? []).filter((item) => item.time !== null);
-          const { lane, count } = lanesOf(items, hearingMinutes);
+          const lanes = itemLanes(items, hearingMinutes);
           const showNow =
             day === today &&
             nowTime !== null &&
@@ -195,8 +183,9 @@ export default function AgendaWeek({
               {items.map((item) => {
                 const words = wordsOf(item);
                 const top = hourShare(item.time!, first, last) * height;
-                const size = Math.max((lengthOf(item, hearingMinutes) / 60) * HOUR - 0.25, 1.75);
-                const at = lane.get(item.id) ?? 0;
+                const size = Math.max((itemMinutes(item, hearingMinutes) / 60) * HOUR - 0.25, 1.75);
+                const { lane, lanes: count } = lanes.get(item.id) ?? { lane: 0, lanes: 1 };
+                const oneLine = size < ONE_LINE;
                 return (
                   <Box
                     key={item.id}
@@ -205,18 +194,20 @@ export default function AgendaWeek({
                     onClick={() => onOpen(day)}
                     title={[words.title, ...words.detail].join(" · ")}
                     className={cn(
-                      "bg-primary/10 border-primary hover:bg-primary/20 focus-visible:outline-primary absolute flex cursor-pointer flex-col gap-0.5 overflow-hidden rounded-md border-l-4 px-2 py-1 text-left text-xs focus-visible:outline-2",
+                      "focus-visible:outline-primary absolute flex cursor-pointer flex-col gap-0.5 overflow-hidden rounded-md border-l-4 px-2 text-left text-xs focus-visible:outline-2",
+                      oneLine ? "justify-center py-0.5" : "py-1",
+                      CALENDAR_LOOK[item.calendar].block,
                       words.cancelled && "line-through opacity-70",
                     )}
                     style={{
                       top: `${top + 0.125}rem`,
                       height: `${size}rem`,
-                      left: `calc(${(at / count) * 100}% + 0.25rem)`,
+                      left: `calc(${(lane / count) * 100}% + 0.25rem)`,
                       width: `calc(${100 / count}% - 0.5rem)`,
                     }}
                   >
                     <span className="truncate font-bold">{words.title}</span>
-                    {words.detail.length > 0 ? (
+                    {!oneLine && words.detail.length > 0 ? (
                       <span className="text-text-secondary truncate">{words.detail.slice(0, 2).join(" · ")}</span>
                     ) : null}
                   </Box>
