@@ -167,7 +167,8 @@ export const leftMenuItems: MenuItem[] = [
     label: "menu-agenda",
     description: "menu-agenda-description",
     color: "text-primary",
-    href: "/agenda",
+    // The menu opens the month in calendars (M7, item G); a count of hearings opens their list at "/agenda".
+    href: "/agenda?modo=mes",
   },
   {
     id: "biblioteca",

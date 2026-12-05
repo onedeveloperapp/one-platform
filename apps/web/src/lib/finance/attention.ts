@@ -13,6 +13,17 @@ import { formatCents } from "@flyee/rules/finance";
 
 export type LateAccount = { accountId: string; name: string; lastOn: string | null };
 
+/** A receivable past its day, as the Hoje names it: what, of whom or of which case, what is still open of it. */
+export type LateReceivable = {
+  id: string;
+  description: string | null;
+  counterparty: string | null;
+  caseId: string | null;
+  seq: number | null;
+  cents: number;
+  dueOn: string;
+};
+
 export type FinanceAttention = {
   lines: { count: number; accounts: number; oldest: string | null };
   late: LateAccount[];
@@ -30,6 +41,10 @@ export type FinanceAttention = {
     receiveLate: number;
     receiveLateCents: number;
     receiveOld: number;
+    /** The day of the oldest receivable past its day (0332); null with none. */
+    receiveLateOldest?: string | null;
+    /** The first two receivables past their day (0332), the oldest first: the card "Valores em atraso" of the Hoje. */
+    receiveLateFirst?: LateReceivable[];
   };
   /** The bills whose reminders of payment ended unpaid (0321), for who decides for the firm: the oldest few. */
   remindersEnded?: {
@@ -89,6 +104,27 @@ export function readFinanceAttention(raw: unknown): FinanceAttention | null {
           receiveLate: whole(bills.receive_late),
           receiveLateCents: whole(bills.receive_late_cents),
           receiveOld: whole(bills.receive_old),
+          receiveLateOldest: text(bills.receive_late_oldest),
+          receiveLateFirst: (Array.isArray(bills.receive_late_first) ? bills.receive_late_first : []).flatMap(
+            (item) => {
+              const row = record(item);
+              const id = text(row.id);
+              const dueOn = text(row.due_on);
+              return id && dueOn
+                ? [
+                    {
+                      id,
+                      description: text(row.description),
+                      counterparty: text(row.counterparty),
+                      caseId: text(row.case_id),
+                      seq: typeof row.seq === "number" ? row.seq : null,
+                      cents: whole(row.cents),
+                      dueOn,
+                    },
+                  ]
+                : [];
+            },
+          ),
         }
       : NO_BILLS,
     remindersEnded:

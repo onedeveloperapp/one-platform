@@ -15,11 +15,12 @@ import { loadFilingWays } from "@/lib/filing-ways/read";
 import { personFilingStep } from "@/lib/filing-ways/ways";
 import { readFinanceAttention } from "@/lib/finance/attention";
 import { readFilingAttention } from "@/lib/firm/filing-attention";
-import { attentionGroups, pendingGroups, readFirmPending } from "@/lib/firm/pending";
+import { pendingGroups, readFirmPending, withTeamWaits } from "@/lib/firm/pending";
 import { personFlowKey, personSetupOwed, personSetupShown, signsAtTheBar } from "@/lib/firm/person-setup";
 import { readPublicationAcks } from "@/lib/firm/publication-acks";
 import { isManager } from "@/lib/firm/roles";
 import { readFirmToday, todayViewerOf } from "@/lib/firm/today";
+import { homeNumbersOf, homePeriodOf, homeWeekOf, oneTimelineOf, periodWindow, teamWaitsOf } from "@/lib/home/today";
 import { portfolioLines, portfolioStateOf } from "@/lib/import/djen-cases";
 import { getMemberContext } from "@/lib/member/context";
 import { readModuleSetups } from "@/lib/modules/module-setups-read";
@@ -29,6 +30,7 @@ import { readOneWork } from "@/lib/one-work/read";
 import { brasiliaMonth, monthTotals } from "@/lib/one-work/work";
 import { readDjenOutage } from "@/lib/publications/djen-watch";
 import { readTaskAttention } from "@/lib/tasks/attention";
+import { teamAttentionOf } from "@/lib/team/attention";
 import { IMPERSONATION_MARKER_COOKIE } from "@flyee/auth";
 import { getOnboardingState } from "@flyee/onboarding";
 
@@ -74,10 +76,18 @@ const RECENT_CASES = 5;
  * migrations 0075 and 0078): each module the firm contracted opens its own
  * area, where everything only that module has lives (its partner agencies,
  * its test chat, its portfolio); the ones to come say so.
+ *
+ * The Hoje (M7, item C; the canvas the owner approved on 2026-12-04, 0332):
+ * the numbers of the period in the address (`?periodo=`, seven days unless
+ * chosen) beside the same span before, one list of what only the person
+ * decides (the center's own groups, the conversations by the team's waits
+ * and Equipe's decisions among them), what ONE did one act at a time, and the
+ * week's cards, each drawn to who works on it. What a front not built yet
+ * would count is never drawn, nor said as zero.
  */
-async function loadHome(): Promise<
-  HomeState | { kind: "setup"; setup: SetupState } | { kind: "person-setup"; setup: PersonSetupState }
-> {
+async function loadHome(
+  periodParam: string | undefined,
+): Promise<HomeState | { kind: "setup"; setup: SetupState } | { kind: "person-setup"; setup: PersonSetupState }> {
   const context = await getMemberContext();
   if (!context) return { kind: "unavailable" };
   if (!context.firm) return { kind: "no-firm" };
@@ -87,6 +97,10 @@ async function loadHome(): Promise<
   const t = await getTranslations("product");
   const viewer = todayViewerOf(firm);
   const flowKey = onboardingFlowKey(context.userId, firm.id);
+  const now = new Date();
+  const period = homePeriodOf(periodParam);
+  const span = periodWindow(period, now);
+  const window = { target_org: firm.id, target_from: span.from.toISOString(), target_to: span.to.toISOString() };
 
   // The mark of what the home shows (0096), for it to follow the firm while open: read BEFORE the rest, so it is
   // never newer than what the home shows (a mark read beside the rows could come after a change the rows missed, and
@@ -120,6 +134,11 @@ async function loadHome(): Promise<
     ownWhatsapp,
     portfolio,
     tasks,
+    numbers,
+    teamWaits,
+    week,
+    timeline,
+    team,
   ] = await Promise.all([
     context.supabase.rpc("firm_today", { target_org: firm.id }),
     context.supabase.rpc("firm_pending", { target_org: firm.id }),
@@ -184,6 +203,24 @@ async function loadHome(): Promise<
     context.supabase
       .rpc("my_task_attention", { target_org: firm.id })
       .then(({ data, error }) => (error ? null : readTaskAttention(data))),
+    // The Hoje (0332): the numbers of the period beside the same span before; unread, the row hides.
+    context.supabase
+      .rpc("firm_home_numbers", { ...window, target_back_days: span.backDays })
+      .then(({ data, error }) => (error ? null : homeNumbersOf(data))),
+    // Who waits for a person of the firm now, the lines of the list as the bell says them.
+    context.supabase
+      .rpc("firm_team_waits", { target_org: firm.id })
+      .then(({ data, error }) => (error ? null : teamWaitsOf(data))),
+    // The week's deadlines and the publications ONE read; unread, their cards hide.
+    context.supabase
+      .rpc("firm_home_week", { target_org: firm.id })
+      .then(({ data, error }) => (error ? null : homeWeekOf(data))),
+    // What ONE did in the period, one act at a time; unread, the card says the month's line alone.
+    context.supabase.rpc("firm_one_timeline", window).then(({ data, error }) => (error ? null : oneTimelineOf(data))),
+    // What waits for a decision in Equipe, as the bell says it.
+    context.supabase
+      .rpc("firm_team_attention", { target_org: firm.id })
+      .then(({ data, error }) => (error ? null : teamAttentionOf(data))),
   ]);
   if (manager && facts && !isSetupAnswered(facts)) return { kind: "setup", setup: await loadSetupState(context) };
   // Read failures owe nothing: a registration that could not be read is never said to be missing.
@@ -212,7 +249,7 @@ async function loadHome(): Promise<
   }
   const read = today.error ? null : readFirmToday(today.data);
   if (!read) return { kind: "error" };
-  const waiting = pending.error ? null : readFirmPending(pending.data);
+  const waiting = pending.error ? null : withTeamWaits(readFirmPending(pending.data), teamWaits);
 
   return {
     kind: "ready",
@@ -220,40 +257,37 @@ async function loadHome(): Promise<
     firm: { id: firm.id, name: firm.name },
     manager,
     today: read,
-    // What holds a case until somebody of the firm acts, as the center of the header says it (0044, 0053); null
-    // when it could not be read, which the home says, never as nothing waiting.
+    // What only the person decides, as the center of the header says it (0044, 0053), every group of it; null when it
+    // could not be read, which the home says, never as nothing waiting.
     attention: waiting
-      ? attentionGroups(
-          pendingGroups(
-            read,
-            waiting,
-            viewer,
-            new Date(),
-            decisions,
-            filing
-              ? {
-                  attention: filing,
-                  viewer: {
-                    userId: context.userId,
-                    firmFunction: firm.firmFunction,
-                    managesFirm: viewer.managesFirm,
-                    cloudSigning,
-                    timeZone: context.profile.timezone,
-                  },
-                }
-              : null,
-            acks ? { acks, viewer: { userId: context.userId, firmFunction: firm.firmFunction } } : null,
-            finance,
-            outcomes,
-            djen,
-            tasks,
-          ),
+      ? pendingGroups(
+          read,
+          waiting,
+          viewer,
+          now,
+          decisions,
+          filing
+            ? {
+                attention: filing,
+                viewer: {
+                  userId: context.userId,
+                  firmFunction: firm.firmFunction,
+                  managesFirm: viewer.managesFirm,
+                  cloudSigning,
+                  timeZone: context.profile.timezone,
+                },
+              }
+            : null,
+          acks ? { acks, viewer: { userId: context.userId, firmFunction: firm.firmFunction } } : null,
+          finance,
+          outcomes,
+          djen,
+          tasks,
+          team,
         )
       : null,
-    decisions,
     triagesPublications: viewer.triagesPublications,
     worksDeadlines: viewer.worksDeadlines,
-    confirmsDeadlines: viewer.confirmsDeadlines,
     // Facts that could not be read show no checklist, never one that calls a finished step missing.
     setup:
       manager && facts && checklist
@@ -276,11 +310,33 @@ async function loadHome(): Promise<
     pulse,
     oneWork: oneWork ? monthTotals(oneWork, brasiliaMonth()) : null,
     portfolio: portfolioLines(portfolio),
+    now: now.toISOString(),
+    period,
+    numbers,
+    week,
+    timeline,
+    tasksToday: tasks ? { total: tasks.todayTotal, items: tasks.today } : null,
+    // The receivables past their day, only for who reads the books (the database answers null to anybody else).
+    lateReceivables:
+      finance && finance.bills.receiveLate > 0
+        ? {
+            count: finance.bills.receiveLate,
+            cents: finance.bills.receiveLateCents,
+            oldest: finance.bills.receiveLateOldest ?? null,
+            first: finance.bills.receiveLateFirst ?? [],
+          }
+        : null,
+    viewer: { userId: context.userId, firmFunction: firm.firmFunction },
   };
 }
 
-export default async function HomePage() {
-  const home = await loadHome();
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const query = await searchParams;
+  const home = await loadHome(typeof query.periodo === "string" ? query.periodo : undefined);
   if (home.kind === "setup") return <SetupView state={home.setup} />;
   if (home.kind === "person-setup") return <PersonSetupView state={home.setup} />;
   return <HomeView state={home} />;

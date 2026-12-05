@@ -65,8 +65,11 @@ export function readPublicationAcks(raw: unknown): PublicationAcks | null {
 /** A day of the calendar as people read it: 05/11/2026. */
 const dayLabel = (day: string | null): string => (day ? day.slice(0, 10).split("-").reverse().join("/") : "");
 
-/** Whether the viewer is asked for this awareness. */
-function asks(ack: PublicationAck, viewer: AckViewer): boolean {
+/**
+ * Whether the viewer is asked for this awareness: the controladoria all, a lawyer the ones addressed to them, a
+ * partner theirs and the ones addressed to nobody. The database counts by the same rule (`owed_mine`, 0332).
+ */
+export function ackAsks(ack: PublicationAck, viewer: AckViewer): boolean {
   if (viewer.firmFunction === "controladoria") return true;
   if (ack.lawyers.includes(viewer.userId)) return true;
   return viewer.firmFunction === "socio" && ack.lawyers.length === 0;
@@ -85,7 +88,7 @@ export function publicationAckItems(
   const late: PendingItem[] = [];
   const one: PendingItem[] = [];
   if (!["socio", "advogado", "controladoria"].includes(viewer.firmFunction ?? "")) return { late, one };
-  const listed = acks.items.filter((ack) => asks(ack, viewer));
+  const listed = acks.items.filter((ack) => ackAsks(ack, viewer));
   for (const ack of listed) {
     const what = { message: isPublicationCategory(ack.category) ? CATEGORY_KEY[ack.category] : CATEGORY_KEY.outro };
     const item: PendingItem = {

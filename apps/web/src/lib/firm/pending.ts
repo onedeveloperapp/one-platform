@@ -8,6 +8,7 @@ import { type AckViewer, publicationAckItems, type PublicationAcks } from "@/lib
 import { type FirmToday, type TodayNeed, todayNeeds, type TodayViewer } from "@/lib/firm/today";
 import type { DjenOutage } from "@/lib/publications/djen-watch";
 import { type TaskAttention, taskAttentionItems } from "@/lib/tasks/attention";
+import { type TeamAttention, teamAttentionItems } from "@/lib/team/attention";
 import { formatCnj } from "@flyee/rules/cnj";
 
 /**
@@ -54,13 +55,19 @@ export const isLinkReason = (value: unknown): value is LinkReason =>
 /** Somebody of a case being gathered who never had a link, and why ONE has not sent it. */
 export type LinkOwed = { caseId: string; seq: number; personId: string; client: string; reason: LinkReason };
 
-/** A conversation where ONE called a person (migration 0048), with why. */
+/**
+ * A conversation that waits for a person of the firm: where ONE called a person (migration 0048), with why, or, since
+ * the Hoje (0332), every wait of the team's side (0326), the client's message waiting for a person with no reason.
+ */
 export type ConversationCalled = {
   conversationId: string;
   contact: string;
+  /** Why ONE called a person; empty when the client wrote to a person who holds the conversation. */
   reason: string;
   since: string | null;
   late: boolean;
+  /** An answer of ONE waits for a person's "Enviar" (0332, the attendance screen's rule). */
+  approval?: boolean;
 };
 
 /** A signature that waits for somebody of the firm (migration 0053): a signed file a client sent back, or an outcome nobody can tell. */
@@ -99,6 +106,11 @@ export type FirmPending = {
   signaturesToConfirm: SignatureToConfirm[];
   signaturesToConfirmTotal: number;
   packageSignaturesFailed: number;
+  /**
+   * The view of the attendance screen that lists the conversations of the center: the team's waits (0332,
+   * "esperando-voce"), or the calls of 0048 ("chamou") while the waits could not be read.
+   */
+  conversationsView?: string;
 };
 
 const count = (value: unknown): number | null =>
@@ -328,6 +340,41 @@ export function daysSince(since: string | null, now: Date): number {
   return Math.max(0, Math.floor((now.getTime() - then) / 86_400_000));
 }
 
+/**
+ * How long a conversation waits for a person, and why: "Parada há 2 horas · O cliente pediu um advogado", or, with no
+ * reason (the client wrote to a person who holds the conversation), that the client waits for an answer.
+ */
+export function conversationWaitDetail(called: ConversationCalled, now: Date): PendingText {
+  const minutes = called.since ? Math.max(Math.floor((now.getTime() - Date.parse(called.since)) / 60_000), 0) : null;
+  const reason = called.reason.trim();
+  // Why it waits: ONE's reason for calling a person, else an answer of ONE that waits for "Enviar", else the client
+  // wrote to a person.
+  const why = reason ? "reason" : called.approval ? "approval" : "wrote";
+  if (minutes === null || Number.isNaN(minutes)) {
+    return why === "reason"
+      ? { key: "pending-conversation-detail", values: { reason } }
+      : { key: why === "approval" ? "pending-conversation-approval" : "pending-conversation-wrote" };
+  }
+  const waited: Record<string, number> = minutes < 60 ? { minutes } : { hours: Math.floor(minutes / 60) };
+  const unit = minutes < 60 ? "minutes" : "hours";
+  if (why === "reason") return { key: `pending-conversation-waits-${unit}`, values: { ...waited, reason } };
+  return { key: `pending-conversation-waits-${unit}-${why}`, values: waited };
+}
+
+/** The conversations of the center from the team's waits (0332), in place of the calls of 0048. */
+type TeamWaits = { items: ConversationCalled[]; total: number } | null;
+export function withTeamWaits(pending: FirmPending, waits: TeamWaits): FirmPending;
+export function withTeamWaits(pending: FirmPending | null, waits: TeamWaits): FirmPending | null;
+export function withTeamWaits(pending: FirmPending | null, waits: TeamWaits): FirmPending | null {
+  if (!pending || !waits) return pending;
+  return {
+    ...pending,
+    conversationsCalled: waits.items,
+    conversationsCalledTotal: waits.total,
+    conversationsView: "esperando-voce",
+  };
+}
+
 /** The words of why a link did not go, and what to do. */
 export const LINK_REASON_KEY: Record<LinkReason, string> = {
   by_person: "pending-link-by-person",
@@ -381,6 +428,8 @@ export function pendingGroups(
   djenOutage: DjenOutage | null = null,
   /** The person's own tasks (0320): the late ones are lines of "late"; null when they could not be read. */
   tasks: TaskAttention | null = null,
+  /** What waits for a decision in Equipe (0332), each a line of what waits on the firm; null when unread. */
+  team: TeamAttention | null = null,
 ): PendingGroup[] {
   const groups: Record<PendingGroupKey, PendingItem[]> = { late: [], today: [], one: [], review: [] };
   const needs = withDecisions(todayNeeds(today, viewer), decisions);
@@ -484,7 +533,8 @@ export function pendingGroups(
       count: 1,
     });
   }
-  // Each passenger ONE told a person answers: one who waited the setting's minutes is late.
+  // Each conversation that waits for a person of the firm, with how long and why: one that waited the setting's
+  // minutes is late.
   for (const called of pending.conversationsCalled) {
     groups[called.late ? "late" : "one"].push({
       id: `conversation:${called.conversationId}`,
@@ -493,7 +543,7 @@ export function pendingGroups(
       label: called.contact
         ? { key: "pending-conversation", values: { contact: called.contact } }
         : { key: "pending-conversation-unnamed" },
-      detail: { key: "pending-conversation-detail", values: { reason: called.reason } },
+      detail: conversationWaitDetail(called, now),
       count: 1,
     });
   }
@@ -539,7 +589,7 @@ export function pendingGroups(
   if (unlistedConversations > 0) {
     groups.one.push({
       id: "conversations:more",
-      href: "/atendimento?ver=chamou",
+      href: `/atendimento?ver=${pending.conversationsView ?? "chamou"}`,
       tag: { key: "pending-tag-conversation" },
       label: { key: "pending-conversations-more", values: { count: unlistedConversations } },
       count: unlistedConversations,
@@ -631,6 +681,8 @@ export function pendingGroups(
   // What the results ask of a person (0130): the lawyers' awareness, a release's value, a fact to confirm, a case
   // ready to close, a case ONE closed.
   if (outcomes) groups.one.push(...outcomeAttentionItems(outcomes));
+  // What waits for a decision in Equipe (0332): candidates nobody moved for days, a payroll month left open.
+  groups.one.push(...teamAttentionItems(team, now));
   // The DJEN silent for more than a day (0201): ONE tries again by itself, and a term may run meanwhile, so who works
   // the deadlines looks at the intimations in the court's own system.
   if (djenOutage && viewer.worksDeadlines) {

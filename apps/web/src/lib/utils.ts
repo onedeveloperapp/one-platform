@@ -27,7 +27,8 @@ export function cn(...inputs: ClassValue[]) {
 
 export const isPathMatch = (pathname: string, href: string): boolean => {
   const cleanPath = pathname.replace(/\/$/, "");
-  const cleanHref = href.replace(/\/$/, "");
+  // A menu's link may open a page in one of its views (`/agenda?modo=mes`): the page is the path, without the query.
+  const cleanHref = (href.split(/[?#]/)[0] ?? "").replace(/\/$/, "");
 
   if (cleanPath === cleanHref) return true;
 

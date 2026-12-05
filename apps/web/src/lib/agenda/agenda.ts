@@ -1,5 +1,6 @@
 import { readCount } from "@/lib/deadlines/deadlines";
 import { HEARING_KINDS, type HearingKind } from "@/lib/hearings/hearings";
+import { isPublicationCategory, type PublicationCategory } from "@/lib/publications/publications";
 import { internalDeadline, nationalHoliday } from "@flyee/rules/deadlines";
 
 /**
@@ -70,11 +71,65 @@ export type AgendaSession = {
   people: string[];
 };
 
+/** A task with a day of a person of the firm (0320), never ONE's own: an item of the whole day. */
+export type AgendaTask = {
+  id: string;
+  title: string;
+  /** The day it is due. */
+  startsOn: string;
+  done: boolean;
+  caseId: string | null;
+  caseSeq: number | null;
+  isTest: boolean;
+  changedAt: string | null;
+  /** Its owner. */
+  people: string[];
+};
+
+/**
+ * A publication on the day the DJEN made it available (0333): what a person said it is (null while nobody triaged it)
+ * and whether the awareness of ONE's triage is still owed. Never what the AI said in shadow, nor the text.
+ */
+export type AgendaPublication = {
+  id: string;
+  availableOn: string;
+  court: string;
+  cnj: string;
+  /** What the DJEN calls the communication ("Intimação"), and what the court published under it ("Sentença"). */
+  kind: string;
+  documentType: string | null;
+  category: PublicationCategory | null;
+  ackOwed: boolean;
+  caseId: string | null;
+  caseSeq: number | null;
+  isTest: boolean;
+};
+
+/** A day of a court's forensic calendar with no deadline (0034, read by 0333): closed, or with the terms suspended. */
+export type CourtDay = {
+  court: string;
+  day: string;
+  kind: "closed" | "suspended";
+  label: string;
+  /** Whom it applies to; empty for every one. */
+  proceedingKinds: string[];
+  systems: string[];
+  comarcas: string[];
+};
+
+/** Where a lawsuit of the firm still open runs (0333): what decides whether a court's day touches the firm. */
+export type CourtPlace = { court: string; kind: string | null; system: string | null; comarca: string | null };
+
 export type AgendaItems = {
   deadlines: AgendaDeadline[];
   hearings: AgendaHearing[];
   sessions: AgendaSession[];
   durationMinutes: number;
+  /** The calendars only the screen draws (0320, 0333); the morning's e-mail and the calendar link never do. */
+  tasks?: AgendaTask[];
+  publications?: AgendaPublication[];
+  courtDays?: CourtDay[];
+  courtPlaces?: CourtPlace[];
 };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -209,7 +264,90 @@ export function readAgendaItems(raw: unknown, internalDays: InternalDays | numbe
     ];
   });
   const duration = typeof answer.duration_minutes === "number" ? answer.duration_minutes : 60;
-  return { deadlines, hearings, sessions, durationMinutes: Math.max(Math.round(duration), 1) };
+  return {
+    deadlines,
+    hearings,
+    sessions,
+    durationMinutes: Math.max(Math.round(duration), 1),
+    tasks: readTasks(answer.tasks),
+    publications: readPublications(answer.publications),
+    courtDays: readCourtDays(answer.court_days),
+    courtPlaces: readCourtPlaces(answer.court_places),
+  };
+}
+
+const seqOf = (value: unknown): number | null => (typeof value === "number" ? value : null);
+const words = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item !== "") : [];
+
+function readTasks(raw: unknown): AgendaTask[] {
+  return list(raw).flatMap((row): AgendaTask[] => {
+    const id = text(row.id);
+    const title = text(row.title);
+    if (!id || !title || !isDay(row.starts_on)) return [];
+    return [
+      {
+        id,
+        title,
+        startsOn: row.starts_on,
+        done: row.done === true,
+        caseId: text(row.case_id),
+        caseSeq: seqOf(row.case_seq),
+        isTest: row.is_test === true,
+        changedAt: text(row.changed_at),
+        people: ids(row.people),
+      },
+    ];
+  });
+}
+
+function readPublications(raw: unknown): AgendaPublication[] {
+  return list(raw).flatMap((row): AgendaPublication[] => {
+    const id = text(row.id);
+    if (!id || !isDay(row.available_on)) return [];
+    return [
+      {
+        id,
+        availableOn: row.available_on,
+        court: text(row.court) ?? "",
+        cnj: text(row.cnj) ?? "",
+        kind: text(row.kind) ?? "",
+        documentType: text(row.document_type),
+        category: isPublicationCategory(row.category) ? row.category : null,
+        ackOwed: row.ack_owed === true,
+        caseId: text(row.case_id),
+        caseSeq: seqOf(row.case_seq),
+        isTest: row.is_test === true,
+      },
+    ];
+  });
+}
+
+function readCourtDays(raw: unknown): CourtDay[] {
+  return list(raw).flatMap((row): CourtDay[] => {
+    const court = text(row.court);
+    const label = text(row.label);
+    if (!court || !label || !isDay(row.day) || (row.kind !== "closed" && row.kind !== "suspended")) return [];
+    return [
+      {
+        court,
+        day: row.day,
+        kind: row.kind,
+        label,
+        proceedingKinds: words(row.proceeding_kinds),
+        systems: words(row.systems),
+        comarcas: words(row.comarcas),
+      },
+    ];
+  });
+}
+
+function readCourtPlaces(raw: unknown): CourtPlace[] {
+  return list(raw).flatMap((row): CourtPlace[] => {
+    const court = text(row.court);
+    if (!court) return [];
+    return [{ court, kind: text(row.kind), system: text(row.system), comarca: text(row.comarca) }];
+  });
 }
 
 // ---------- Days ----------

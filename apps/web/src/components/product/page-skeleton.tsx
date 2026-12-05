@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { Box, Card, CardContent, Grid, Skeleton, useMediaQuery } from "@mui/material";
 
 /** The shapes a page of the logged area has, each drawn as it will be while it loads. */
-export type PageShape = "list" | "record" | "home" | "board" | "cards" | "split" | "setup";
+export type PageShape = "list" | "record" | "home" | "board" | "cards" | "split" | "setup" | "calendar";
 
 type Bone = { width?: number | string; height: number; round?: boolean };
 
@@ -33,7 +33,8 @@ function B({ width = "100%", height, round = false, still }: Bone & { still: boo
  * greeting with the modules, then what holds a case beside what to follow; `board`: the cards of numbers (`numbers`
  * of them), a board of columns by step under the parts of the way, then a card beside a wider one (the controladoria);
  * `split`: a list beside what is open of it (a conversation); `setup`:
- * the rail of steps beside the step; `cards`: a few cards one under the other, for any other page. The motion is a
+ * the rail of steps beside the step; `calendar`: the calendars and the people at the left of a month's days (the
+ * Agenda); `cards`: a few cards one under the other, for any other page. The motion is a
  * slow pulse, and still for whoever asks the system for less motion. Said once to assistive technology as loading.
  */
 export default function PageSkeleton({
@@ -340,6 +341,42 @@ export default function PageSkeleton({
               </Card>
             </Grid>
           </Grid>
+        ) : null}
+
+        {shape === "calendar" ? (
+          <Box className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+            {/* The calendars and the people to switch, and the month in small, beside the bar and the month's days. */}
+            <Card>
+              <CardContent className="flex flex-col gap-3">
+                {b({ height: 40 })}
+                {Array.from({ length: 5 }, (_, index) => (
+                  <Box key={index} className="flex flex-row items-center gap-2.5">
+                    {b({ width: 16, height: 16 })}
+                    {b({ width: `${45 + ((index * 13) % 35)}%`, height: 14 })}
+                  </Box>
+                ))}
+                <Box className="hidden lg:block">{b({ height: 168 })}</Box>
+              </CardContent>
+            </Card>
+            <Box className="flex min-w-0 flex-col gap-3">
+              <Box className="flex flex-row flex-wrap items-center gap-2">
+                {b({ width: 64, height: 32 })}
+                {b({ width: 72, height: 32 })}
+                <Box className="min-w-0 flex-1">{b({ width: "min(14rem, 70%)", height: 26 })}</Box>
+                {b({ width: "min(17rem, 100%)", height: 32 })}
+              </Box>
+              <Box className="hidden grid-cols-7 gap-1.5 md:grid">
+                {Array.from({ length: 35 }, (_, index) => (
+                  <Box key={index}>{b({ height: 112 })}</Box>
+                ))}
+              </Box>
+              <Box className="flex flex-col gap-3 md:hidden">
+                {[0, 1, 2].map((index) => (
+                  <Box key={index}>{b({ height: 96 })}</Box>
+                ))}
+              </Box>
+            </Box>
+          </Box>
         ) : null}
 
         {shape === "cards"

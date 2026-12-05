@@ -1,7 +1,7 @@
 import AgendaView, { type AgendaState } from "./agenda-view";
 import { redirect } from "next/navigation";
 
-import { isAgendaMode } from "@/lib/agenda/agenda";
+import { modeOf } from "@/lib/agenda/calendars";
 import { calendarProvider } from "@/lib/calendar/provider";
 import { todayInBrasilia } from "@/lib/deadlines/deadlines";
 import { isManager } from "@/lib/firm/roles";
@@ -13,16 +13,17 @@ import { casesInModule } from "@/lib/modules/scope-read";
 import { isSupportVisit } from "@/lib/whatsapp/session";
 
 /**
- * /agenda: the firm's hearings, read under the person's own session
- * (row-level security shows their firm's only). `?ver=` picks a list and
- * `?pagina=` a page of it.
+ * /agenda: the firm's agenda, read under the person's own session (row-level
+ * security shows their firm's only). `?modo=` the way it is seen (the month,
+ * the week, the day: M7, item G; with none, the list of hearings), `?dia=`
+ * the day, `?desligar=` the calendars and `?sem=` the people switched off
+ * (read in the browser), `?ver=` a list of hearings and `?pagina=` a page of it.
  */
 async function loadState(
   ver: string | undefined,
   pagina: string | undefined,
   modulo: string | undefined,
   modo: string | undefined,
-  dia: string | undefined,
   assinar: string | undefined,
 ): Promise<AgendaState> {
   const context = await getMemberContext();
@@ -57,9 +58,9 @@ async function loadState(
     return {
       kind: "ready",
       view,
-      // Lista, Dia, Semana or Mês (0132): the list is the hearings' views; the others the calendar of the days.
-      mode: isAgendaMode(modo) ? modo : "lista",
-      day: dia && /^\d{4}-\d{2}-\d{2}$/.test(dia) ? dia : todayInBrasilia(),
+      // Lista, Dia, Semana or Mês (0132): the list is the hearings' views; the others the calendars of the days.
+      mode: modeOf(modo),
+      today: todayInBrasilia(),
       meId: context.userId,
       subscribe: assinar === "1",
       data,
@@ -72,6 +73,8 @@ async function loadState(
       courtZones: zones,
       // Who writes hearings: who signs, or runs the deadlines. Never a support visit.
       mayWork: !supportVisit && (role === "socio" || role === "advogado" || role === "controladoria"),
+      // Anybody of the firm writes a task (0320); a support visit only reads.
+      mayAddTask: !supportVisit,
       managesFirm: isManager(context.firm.role),
       calendarAvailable: calendarProvider() !== null,
     };
@@ -87,7 +90,7 @@ export default async function AgendaPage({
 }) {
   const query = await searchParams;
   const one = (key: string) => (Array.isArray(query[key]) ? query[key]?.[0] : (query[key] as string | undefined));
-  const state = await loadState(one("ver"), one("pagina"), one("modulo"), one("modo"), one("dia"), one("assinar"));
+  const state = await loadState(one("ver"), one("pagina"), one("modulo"), one("modo"), one("assinar"));
   // A page past the end of its list is its last page, never a list with nothing in it.
   if (state.kind === "ready" && state.mode === "lista" && state.data.rows.length === 0 && state.data.page > 0) {
     redirect(

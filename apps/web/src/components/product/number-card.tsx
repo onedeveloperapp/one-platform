@@ -30,7 +30,9 @@ export type NumberComparison = {
  * grows or a month with fewer cases is said in grey, since red is kept for risk and failure.
  *
  * `onClick` with `pressed` makes it the filter of the list beside it (a real button); `href` a link to the list it
- * counts; neither, a readout. Closest catalog entry: `StatTile`, the home's tile, whose band and centred number
+ * counts; neither, a readout. `parts` draws two or three numbers of one measure side by side in place of the one
+ * (the Hoje's time to answer, ONE's and the team's, 2026-12-04), each with its own move, and `footnote` a line under
+ * them that may carry its own link (then the card itself is a readout). Closest catalog entry: `StatTile`, the home's tile, whose band and centred number
  * stay the home's; this is the card of a list's numbers.
  */
 export default function NumberCard({
@@ -40,6 +42,8 @@ export default function NumberCard({
   value,
   comparison,
   ratio,
+  parts,
+  footnote,
   hint,
   onClick,
   pressed,
@@ -49,13 +53,18 @@ export default function NumberCard({
   icon: ReactNode;
   tone: TileTone;
   label: string;
-  value: string;
+  /** The number; left out when `parts` says it. */
+  value?: string;
   comparison?: NumberComparison | null;
   /**
    * The number as a part of a whole, when that is what it says (the people's funnel, 2026-11-12): a ring with the share
    * at the card's right, and under the number its x/y in words ("de 12 pessoas").
    */
   ratio?: { part: number; whole: number; text: string; label: string } | null;
+  /** Two or three numbers of one measure, each named and with its own move, in place of `value`. */
+  parts?: { key: string; label: string; value: string; comparison?: NumberComparison | null }[] | null;
+  /** One line under the numbers: state, or a way to the list it names (a link of its own). */
+  footnote?: ReactNode;
   /** One line of what the number counts, on hover and to assistive technology. */
   hint?: string;
   onClick?: () => void;
@@ -97,9 +106,31 @@ export default function NumberCard({
             {label}
           </Typography>
         </Box>
-        <Typography variant="h3" component="p" className="mb-0 tabular-nums max-sm:text-2xl">
-          {value}
-        </Typography>
+        {parts && parts.length > 0 ? (
+          <Box className="flex flex-wrap gap-x-6 gap-y-2">
+            {parts.map((part) => (
+              <Box key={part.key} className="flex min-w-0 flex-col gap-0.5">
+                <Typography variant="body2" component="span" className="text-text-secondary">
+                  {part.label}
+                </Typography>
+                <Typography variant="h4" component="p" className="mb-0 tabular-nums max-sm:text-xl">
+                  {part.value}
+                </Typography>
+                {part.comparison ? (
+                  <StatusChip
+                    tone={part.comparison.delta && part.comparison.hoped ? "positive" : "neutral"}
+                    label={part.comparison.delta ?? part.comparison.same}
+                    className="self-start"
+                  />
+                ) : null}
+              </Box>
+            ))}
+          </Box>
+        ) : (
+          <Typography variant="h3" component="p" className="mb-0 tabular-nums max-sm:text-2xl">
+            {value}
+          </Typography>
+        )}
         {comparison ? (
           <Box className="flex flex-wrap items-center gap-2">
             <StatusChip
@@ -114,6 +145,11 @@ export default function NumberCard({
         {ratio ? (
           <Typography variant="body2" component="span" className="text-text-secondary">
             {ratio.text}
+          </Typography>
+        ) : null}
+        {footnote ? (
+          <Typography variant="body2" component="div" className="text-text-secondary">
+            {footnote}
           </Typography>
         ) : null}
       </Box>

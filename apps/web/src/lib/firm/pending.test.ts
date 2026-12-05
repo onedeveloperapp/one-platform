@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   attentionGroups,
+  conversationWaitDetail,
   daysSince,
   type FirmPending,
   homeTiles,
@@ -14,6 +15,7 @@ import {
   readFirmPending,
   sayPending,
   urgentIds,
+  withTeamWaits,
 } from "@/lib/firm/pending";
 import { type FirmToday, todayNeeds, type TodayViewer } from "@/lib/firm/today";
 import messages from "@flyee/content/messages/pt-BR.json";
@@ -346,6 +348,87 @@ describe("the center of what waits for somebody", () => {
     expect(group(groups, "one")!.items[0]).toMatchObject({ label: { key: "pending-conversation-unnamed" } });
     expect(pendingBadge(groups)).toBe(3);
     expect(pendingLate(groups)).toBe(true);
+  });
+
+  it("lists the conversations by the team's waits (0332), each with how long it waited and why", () => {
+    const waits = {
+      items: [
+        {
+          conversationId: CONVERSATION_A,
+          contact: "Mariana",
+          reason: "Quer falar com um advogado.",
+          since: new Date(NOW.getTime() - 2 * 3_600_000 - 60_000).toISOString(),
+          late: true,
+        },
+        {
+          conversationId: CONVERSATION_B,
+          contact: "",
+          reason: "",
+          since: new Date(NOW.getTime() - 12 * 60_000).toISOString(),
+          late: false,
+        },
+      ],
+      total: 4,
+    };
+    const pending = withTeamWaits({ ...QUIET, conversationsCalledTotal: 9 }, waits);
+    const groups = pendingGroups(NOTHING, pending, ATTENDANCE, NOW);
+    expect(ids(groups, "late")).toEqual([`conversation:${CONVERSATION_A}`]);
+    expect(group(groups, "late")!.items[0]).toMatchObject({
+      detail: { key: "pending-conversation-waits-hours", values: { hours: 2, reason: "Quer falar com um advogado." } },
+    });
+    // A client who wrote and waits: no reason of ONE's to say.
+    expect(group(groups, "one")!.items[0]).toMatchObject({
+      detail: { key: "pending-conversation-waits-minutes-wrote", values: { minutes: 12 } },
+    });
+    // The rest opens the attendance screen's own view of who waits, and the count is the waits', never the calls'.
+    expect(group(groups, "one")!.items[1]).toMatchObject({
+      id: "conversations:more",
+      href: "/atendimento?ver=esperando-voce",
+      count: 2,
+    });
+    expect(pendingBadge(groups)).toBe(4);
+    // Unread waits leave the center as it was.
+    expect(withTeamWaits(QUIET, null)).toBe(QUIET);
+    // An answer of ONE that waits for a person's "Enviar" says so.
+    expect(
+      conversationWaitDetail(
+        { ...waits.items[1], approval: true, since: new Date(NOW.getTime() - 5 * 60_000).toISOString() },
+        NOW,
+      ),
+    ).toEqual({ key: "pending-conversation-waits-minutes-approval", values: { minutes: 5 } });
+    expect(conversationWaitDetail({ ...waits.items[1], approval: true, since: null }, NOW)).toEqual({
+      key: "pending-conversation-approval",
+    });
+  });
+
+  it("asks who decides in Equipe for the candidates nobody moved and a payroll left open (0332)", () => {
+    const groups = pendingGroups(NOTHING, QUIET, PARTNER, NOW, null, null, null, null, null, null, null, {
+      vacancies: [
+        {
+          vacancyId: "f3320000-0000-4000-8000-0000000000c1",
+          title: "Vaga de estágio",
+          waiting: 2,
+          since: "2026-10-17T12:00:00Z",
+        },
+      ],
+      payroll: ["2026-08"],
+    });
+    expect(group(groups, "one")!.items).toMatchObject([
+      {
+        id: "vacancy:f3320000-0000-4000-8000-0000000000c1",
+        href: "/equipe/vagas?vaga=f3320000-0000-4000-8000-0000000000c1",
+        label: { key: "pending-candidates-waiting", values: { count: 2 } },
+        detail: { key: "pending-candidates-waiting-detail", values: { title: "Vaga de estágio", days: 5 } },
+        count: 2,
+      },
+      {
+        id: "payroll:2026-08",
+        href: "/equipe/folha?mes=2026-08",
+        label: { key: "pending-payroll-open", values: { month: "08/2026" } },
+        count: 1,
+      },
+    ]);
+    expect(pendingBadge(groups)).toBe(3);
   });
 
   it("splits what falls today from what falls in the next days", () => {

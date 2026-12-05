@@ -1,9 +1,10 @@
 "use client";
 
 import AgendaCalendar from "./agenda-calendar";
+import type { AgendaAddKind } from "./agenda-side";
 import AgendaSubscribePanel from "./agenda-subscribe-panel";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useState } from "react";
 
@@ -35,7 +36,15 @@ import NiCrossSquare from "@/icons/nexture/ni-cross-square";
 import NiDocumentFull from "@/icons/nexture/ni-document-full";
 import NiExclamationSquare from "@/icons/nexture/ni-exclamation-square";
 import NiUsers from "@/icons/nexture/ni-users";
-import { AGENDA_MODES, type AgendaMode } from "@/lib/agenda/agenda";
+import type { AgendaMode } from "@/lib/agenda/agenda";
+import {
+  type AgendaPlace,
+  agendaPlaceAddress,
+  modeOf,
+  readCalendarsOff,
+  readDay,
+  readPeopleOff,
+} from "@/lib/agenda/calendars";
 import { caseLabel } from "@/lib/cases/cases";
 import { retryHearingSyncs } from "@/lib/hearings/actions";
 import type {
@@ -54,10 +63,10 @@ export type AgendaState =
   | {
       kind: "ready";
       view: HearingView;
-      /** How the agenda is seen (0132): the list of hearings, or the days' calendar. */
+      /** How the agenda is seen as the page was asked (0132): the list of hearings, or the calendars of the days. */
       mode: AgendaMode;
-      /** The day the calendar is on. */
-      day: string;
+      /** Today in Brasília. */
+      today: string;
       meId: string;
       /** The panel of the person's agenda outside ONE opens with the page (the e-mail's link leads here). */
       subscribe: boolean;
@@ -72,6 +81,8 @@ export type AgendaState =
       courtZones: Readonly<Record<string, CourtZones>>;
       /** The person writes hearings and says what came of them: who signs, or runs the deadlines. */
       mayWork: boolean;
+      /** The person writes tasks: anybody of the firm, never a support visit (0320). */
+      mayAddTask: boolean;
       /** The person manages the firm: the calendar in Google is connected by them. */
       managesFirm: boolean;
       /** A calendar can be connected in this environment (Google's client, or the fake). */
@@ -90,6 +101,8 @@ const VIEW_LOOK: Record<HearingView, { tone: TileTone; icon: React.ReactNode }> 
   canceladas: { tone: "accent-4", icon: <NiCrossSquare size="medium" /> },
 };
 
+/** The ways to see the Agenda, in the canvas's order (the calendars draw the same switch in their bar). */
+const MODES: readonly AgendaMode[] = ["mes", "semana", "dia", "lista"];
 const MODE_KEY: Record<AgendaMode, string> = {
   lista: "agenda-mode-lista",
   dia: "agenda-mode-dia",
@@ -104,18 +117,21 @@ const PROBLEM_KEY: Record<string, string> = {
 };
 
 /**
- * The firm's hearings. Whoever works the lawsuits comes here to see what is
- * coming, who goes and how, and to say what came of the ones that passed:
- * success is every hearing to come with somebody to attend it, and none
- * past its time with no word on it. So it opens on what is coming, the
- * nearest first; the ones with no word on them are a click on their count,
- * and said first when there are any. A hearing is written from its case or
- * from the publication that set it, never here. The firm's calendar in
- * Google, when connected, takes every hearing by itself.
+ * The Agenda. Whoever works the lawsuits comes here to see what each day
+ * holds and whose it is, and to say what came of the hearings that passed:
+ * success is every deadline and hearing in sight with somebody to answer for
+ * it, and none past its time with no word on it. The menu opens the month in
+ * calendars (M7, item G: the deadlines, the hearings, the publications, the
+ * courts' days with no deadline, the tasks with a day, each switched on and
+ * off, the people too); a count of hearings opens their list (`?ver=`), the
+ * nearest first. A deadline and a hearing are written on their case or from
+ * the publication that set it. The firm's calendar in Google, when
+ * connected, takes every hearing by itself.
  */
 export default function AgendaView({ state }: { state: AgendaState }) {
   const t = useTranslations("product");
   const router = useRouter();
+  const params = useSearchParams();
   const refresh = useCallback(() => router.refresh(), [router]);
   const [retrying, setRetrying] = useState(false);
   const [subscribing, setSubscribing] = useState(state.kind === "ready" && state.subscribe);
@@ -144,16 +160,29 @@ export default function AgendaView({ state }: { state: AgendaState }) {
     }
   };
 
-  // The address keeps the mode and the day, so a day opened is a page the person can come back to.
-  const go = (mode: AgendaMode, day: string | null) => {
-    const query = new URLSearchParams();
-    if (mode !== "lista") query.set("modo", mode);
-    if (mode !== "lista" && day) query.set("dia", day);
-    if (module) query.set("modulo", module);
-    const text = query.toString();
-    router.push(text ? `/agenda?${text}` : "/agenda");
+  // The address keeps the way, the day and what is switched off, so a place of the Agenda is a page the person can
+  // come back to. Within the calendars the browser's history moves (Next keeps `useSearchParams` in step): a day or a
+  // way is a step back, a switch is not. The list asks the server again, which reads the hearings' views.
+  const place: AgendaPlace | null = ready
+    ? {
+        mode: modeOf(params.get("modo")),
+        day: readDay(params.get("dia")) ?? ready.today,
+        calendarsOff: readCalendarsOff(params.get("desligar")),
+        peopleOff: readPeopleOff(params.get("sem")),
+        module,
+      }
+    : null;
+  const go = (next: AgendaPlace, how: "push" | "replace" = "push") => {
+    if (!ready || !place) return;
+    const address = agendaPlaceAddress(next, ready.today);
+    if (next.mode === "lista" || place.mode === "lista") router.push(address);
+    else if (how === "push") window.history.pushState(null, "", address);
+    else window.history.replaceState(null, "", address);
   };
-  const calendar = ready && ready.mode !== "lista" ? ready : null;
+  const calendar = ready && place && place.mode !== "lista" ? { ...place, mode: place.mode } : null;
+  const adds: AgendaAddKind[] = ready
+    ? [...(ready.mayWork ? (["deadline", "hearing"] as const) : []), ...(ready.mayAddTask ? (["task"] as const) : [])]
+    : [];
 
   return (
     <Box className="flex flex-col gap-6">
@@ -169,17 +198,18 @@ export default function AgendaView({ state }: { state: AgendaState }) {
           ) : undefined
         }
       />
-      {ready ? (
+      {ready && place && !calendar ? (
         <ToggleButtonGroup
           exclusive
           size="small"
-          value={ready.mode}
+          value={place.mode}
           aria-label={t("agenda-mode-label")}
+          className="self-start"
           onChange={(_event, value: AgendaMode | null) => {
-            if (value) go(value, ready.day);
+            if (value) go({ ...place, mode: value });
           }}
         >
-          {AGENDA_MODES.map((mode) => (
+          {MODES.map((mode) => (
             <ToggleButton key={mode} value={mode}>
               {t(MODE_KEY[mode])}
             </ToggleButton>
@@ -192,7 +222,16 @@ export default function AgendaView({ state }: { state: AgendaState }) {
           path="/agenda"
           modules={ready.scope.modules}
           current={module}
-          keep={{ ver: ready.view === "proximas" ? null : ready.view }}
+          keep={
+            calendar
+              ? {
+                  modo: calendar.mode,
+                  dia: calendar.day === ready.today ? null : calendar.day,
+                  desligar: calendar.calendarsOff.join(",") || null,
+                  sem: calendar.peopleOff.join(",") || null,
+                }
+              : { ver: ready.view === "proximas" ? null : ready.view }
+          }
         />
       ) : null}
 
@@ -280,14 +319,14 @@ export default function AgendaView({ state }: { state: AgendaState }) {
         />
       ) : null}
 
-      {calendar ? (
+      {ready && calendar ? (
         <AgendaCalendar
-          mode={calendar.mode as Exclude<AgendaMode, "lista">}
-          day={calendar.day}
-          meId={calendar.meId}
-          colleagues={calendar.colleagues}
-          module={module}
-          onDay={(day, mode) => go(mode, day)}
+          place={calendar}
+          today={ready.today}
+          meId={ready.meId}
+          colleagues={ready.colleagues}
+          adds={adds}
+          onPlace={go}
         />
       ) : null}
 
