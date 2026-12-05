@@ -69,6 +69,9 @@ export type ConversationSummary = {
   areaName: string | null;
   /** The client came from an ad (0207). */
   fromAd: boolean;
+  /** A meeting of the client with a lawyer was held and nobody decided how the case goes on by the end of the day
+   * after it (0352): why the conversation waits for the team. */
+  meetingOwed: boolean;
   /** Who wrote the last message: the client, the firm's phone, ONE, or a person of the firm (named). */
   lastBy: "client" | "phone" | "one" | "person" | null;
   lastByName: string | null;
@@ -77,7 +80,16 @@ export type ConversationSummary = {
 /** What `firm_inbox_rows` (0327) says of a row beyond the conversation's own columns. */
 export type InboxRowExtra = Pick<
   ConversationSummary,
-  "holderId" | "holderName" | "waitSince" | "waitSide" | "longWait" | "areaName" | "fromAd" | "lastBy" | "lastByName"
+  | "holderId"
+  | "holderName"
+  | "waitSince"
+  | "waitSide"
+  | "longWait"
+  | "areaName"
+  | "fromAd"
+  | "meetingOwed"
+  | "lastBy"
+  | "lastByName"
 >;
 
 export const NO_ROW_EXTRA: InboxRowExtra = {
@@ -88,6 +100,7 @@ export const NO_ROW_EXTRA: InboxRowExtra = {
   longWait: false,
   areaName: null,
   fromAd: false,
+  meetingOwed: false,
   lastBy: null,
   lastByName: null,
 };
@@ -109,6 +122,7 @@ export function inboxRowExtras(data: unknown): Map<string, InboxRowExtra> {
       longWait: row.long_wait === true,
       areaName: text(row.area_name),
       fromAd: row.from_ad === true,
+      meetingOwed: row.meeting_owed === true,
       lastBy: (LAST_BY as readonly unknown[]).includes(row.last_by) ? (row.last_by as InboxRowExtra["lastBy"]) : null,
       lastByName: text(row.last_by_name),
     });
@@ -118,11 +132,13 @@ export function inboxRowExtras(data: unknown): Map<string, InboxRowExtra> {
 
 /**
  * The status of a row of the list, as its chip says it (the canvas): ONE called a person or a person wrote and waits
- * ("Espera uma pessoa"), a long wait ("Esperando há 2 h"), held by a colleague ("Com Paulo Sena"), or ONE's.
+ * ("Espera uma pessoa"), a long wait ("Esperando há 2 h"), a meeting with a lawyer nobody decided ("Reunião sem
+ * decisão", 0352), held by a colleague ("Com Paulo Sena"), or ONE's.
  */
 export type RowStatus =
   | { kind: "waits-person" }
   | { kind: "long-wait"; hours: number }
+  | { kind: "meeting" }
   | { kind: "with"; name: string }
   | { kind: "mine" }
   | { kind: "one" }
@@ -135,6 +151,7 @@ export function rowStatus(row: ConversationSummary, me: string, now: number): Ro
   }
   if (row.calledReason || row.replyWaiting || (row.waitSide === "team" && row.waitSince))
     return { kind: "waits-person" };
+  if (row.meetingOwed) return { kind: "meeting" };
   if (row.agent === "person" && row.holderId === me) return { kind: "mine" };
   if (row.agent === "person" && row.holderName) return { kind: "with", name: row.holderName };
   if (row.agent === "one") return { kind: "one" };

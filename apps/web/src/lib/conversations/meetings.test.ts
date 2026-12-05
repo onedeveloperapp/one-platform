@@ -1,5 +1,6 @@
 import {
   bookedMessage,
+  brasiliaDay,
   cancelledMessage,
   caseMeetingsOf,
   chosenTime,
@@ -112,6 +113,11 @@ describe("the times as the client reads them", () => {
 
   it("says a moment in words", () => {
     expect(momentWords(FRI_14)).toBe("sexta, 6 de dezembro, às 14:00");
+  });
+
+  it("says the day of the Agenda in Brasília, also late at night when it is already tomorrow in UTC", () => {
+    expect(brasiliaDay(FRI_14)).toBe(FRI_14.slice(0, 10));
+    expect(brasiliaDay("2099-12-06T01:30:00Z")).toBe("2099-12-05");
   });
 });
 

@@ -291,10 +291,10 @@ select is(
   jsonb_build_array(
     jsonb_build_object('agent', 'person', 'assigned_to', pg_temp.bia(), 'assigned_name', 'Bia Lopes', 'called', false,
       'wait_side', 'team', 'long_wait', true, 'area_id', 'a8327000-0000-4000-8000-00000000000a', 'area_name', 'Trabalhista',
-      'from_ad', true, 'last_by', 'client', 'last_by_name', null),
+      'from_ad', true, 'meeting_owed', false, 'last_by', 'client', 'last_by_name', null),
     jsonb_build_object('agent', 'person', 'assigned_to', null, 'assigned_name', null, 'called', true,
       'wait_side', 'team', 'long_wait', false, 'area_id', null, 'area_name', null,
-      'from_ad', false, 'last_by', null, 'last_by_name', null)),
+      'from_ad', false, 'meeting_owed', false, 'last_by', null, 'last_by_name', null)),
   'each row says who holds it, its wait, its area and its ad; never a row of firm B'
 );
 

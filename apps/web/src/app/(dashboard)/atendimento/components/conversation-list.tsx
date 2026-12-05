@@ -401,6 +401,8 @@ function ConversationRow({
               <StatusChip label={t("inbox-reply-chip")} tone="attention" />
             ) : status.kind === "waits-person" ? (
               <StatusChip label={t("inbox-chip-waits-person")} tone="attention" />
+            ) : status.kind === "meeting" ? (
+              <StatusChip label={t("inbox-chip-meeting")} tone="attention" />
             ) : status.kind === "long-wait" ? (
               <StatusChip label={t("inbox-chip-long-wait", { hours: status.hours })} tone="attention" />
             ) : status.kind === "with" ? (

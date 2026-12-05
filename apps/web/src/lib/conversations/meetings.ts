@@ -153,6 +153,16 @@ export function timeLabel(iso: string): string {
   return `${DAY_SHORT[at.weekday] ?? ""}, ${at.day}/${at.month}, ${at.hour}:${at.minute}`;
 }
 
+/** The day of a moment in Brasília, as the Agenda's address says a day ("2099-12-05"). */
+export function brasiliaDay(iso: string): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" })
+      .formatToParts(new Date(iso))
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year ?? ""}-${parts.month ?? ""}-${parts.day ?? ""}`;
+}
+
 /** A moment as ONE says it: "quinta, 5 de dezembro, às 10:00". */
 export function momentWords(iso: string): string {
   const at = partsOf(iso);

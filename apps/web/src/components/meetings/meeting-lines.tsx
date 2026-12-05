@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
@@ -12,8 +13,9 @@ import StateLine from "@/components/product/state-line";
 import NiCalendarClock from "@/icons/nexture/ni-calendar-clock";
 import NiPause from "@/icons/nexture/ni-pause";
 import NiPlay from "@/icons/nexture/ni-play";
+import { agendaPlaceAddress } from "@/lib/agenda/calendars";
 import { rescheduleMeeting, undoCasePause } from "@/lib/conversations/meeting-actions";
-import { type ContactMeetings, type MeetingView, momentWords } from "@/lib/conversations/meetings";
+import { brasiliaDay, type ContactMeetings, type MeetingView, momentWords } from "@/lib/conversations/meetings";
 import { formatDayBr } from "@flyee/rules/person";
 
 /** Whether there is anything of a meeting to show: an ask, a meeting set or held, or a case paused until one. */
@@ -144,14 +146,25 @@ export default function MeetingLines({
               {t("meeting-subject", { subject: next.subject })}
             </Typography>
           ) : null}
-          {/* "Ver na Agenda" joins once the Agenda draws the meetings (0352, its calendar "Reuniões"). */}
-          {writable && !open ? (
-            <Box>
+          <Box className="flex flex-wrap gap-1">
+            {writable && !open ? (
               <Button variant="text" size="small" onClick={() => void reschedule(next)} disabled={busy}>
                 {t("meeting-reschedule")}
               </Button>
-            </Box>
-          ) : null}
+            ) : null}
+            {/* The day of the meeting on the Agenda, its calendar "Reuniões" (0352). */}
+            <Button
+              variant="text"
+              size="small"
+              component={Link}
+              href={agendaPlaceAddress(
+                { mode: "dia", day: brasiliaDay(next.startsAt), calendarsOff: [], peopleOff: [], module: null },
+                "",
+              )}
+            >
+              {t("meeting-agenda")}
+            </Button>
+          </Box>
         </Box>
       ) : null}
 
